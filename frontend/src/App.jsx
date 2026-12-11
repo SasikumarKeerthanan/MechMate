@@ -7,9 +7,12 @@ import ShopLayout   from './layouts/ShopLayout/ShopLayout';
 import GarageLayout from './layouts/GarageLayout/GarageLayout';
 
 // ── Auth / Public pages ───────────────────────────────────────────────────
-import AdminLoginPage    from './pages/auth/AdminLoginPage';
-import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
-import ResetPasswordPage  from './pages/auth/ResetPasswordPage';
+import LandingPage           from './pages/public/LandingPage';
+import LegalPlaceholderPage  from './pages/public/LegalPlaceholderPage';
+import AdminLoginPage        from './pages/auth/AdminLoginPage';
+import ForgotPasswordPage    from './pages/auth/ForgotPasswordPage';
+import ResetPasswordPage     from './pages/auth/ResetPasswordPage';
+import PortalAuthPlaceholder from './pages/auth/PortalAuthPlaceholder';
 
 // ── Admin pages ───────────────────────────────────────────────────────────
 import DashboardPage     from './pages/admin/DashboardPage';
@@ -57,6 +60,19 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          {/* ── Public landing & legal routes ── */}
+          <Route path="/"                     element={<LandingPage />} />
+          <Route path="/privacy-policy"       element={<LegalPlaceholderPage type="privacy" />} />
+          <Route path="/terms-and-conditions" element={<LegalPlaceholderPage type="terms" />} />
+
+          {/* ── Vehicle Owner & Provider auth portal placeholders (Phase 03) ── */}
+          <Route path="/vehicle-owner/login"           element={<PortalAuthPlaceholder portalKey="vehicle-owner-login" />} />
+          <Route path="/vehicle-owner/register"        element={<PortalAuthPlaceholder portalKey="vehicle-owner-register" />} />
+          <Route path="/vehicle-owner/forgot-password" element={<PortalAuthPlaceholder portalKey="vehicle-owner-forgot" />} />
+          <Route path="/provider/login"                element={<PortalAuthPlaceholder portalKey="provider-login" />} />
+          <Route path="/provider/register"             element={<PortalAuthPlaceholder portalKey="provider-register" />} />
+          <Route path="/provider/forgot-password"      element={<PortalAuthPlaceholder portalKey="provider-forgot" />} />
+
           {/* ── Public auth routes ── */}
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password"  element={<ResetPasswordPage  />} />
@@ -94,8 +110,7 @@ export default function App() {
 
           {/* ── Fallback ── */}
           <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-          <Route path="/"      element={<Navigate to="/admin/login"     replace />} />
-          <Route path="*"      element={<Navigate to="/admin/login"     replace />} />
+          <Route path="*"      element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
