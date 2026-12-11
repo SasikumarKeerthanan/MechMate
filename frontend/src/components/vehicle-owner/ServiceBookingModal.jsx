@@ -2,8 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
 import VehicleSelector from './VehicleSelector';
-
-const SL_PHONE_REGEX = /^(?:\+94|0)[1-9][0-9]{8}$/;
+import { SL_PHONE_REGEX } from '../../utils/vehicleOwnerValidation';
 
 export default function ServiceBookingModal({
   isOpen,

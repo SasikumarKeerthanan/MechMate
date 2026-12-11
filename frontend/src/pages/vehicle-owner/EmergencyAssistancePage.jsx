@@ -8,9 +8,12 @@ import {
 } from '../../services/vehicleOwnerDemoData';
 import VehicleSelector from '../../components/vehicle-owner/VehicleSelector';
 import ProviderDetailsModal from '../../components/vehicle-owner/ProviderDetailsModal';
+import {
+  SL_PHONE_REGEX,
+  isEmergencyRequestCancellable,
+} from '../../utils/vehicleOwnerValidation';
 import './VehicleOwnerPages.css';
 
-const SL_PHONE_REGEX = /^(?:\+94|0)[1-9][0-9]{8}$/;
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const REQUEST_STATES = [
@@ -27,6 +30,7 @@ const REQUEST_STATES = [
 export default function EmergencyAssistancePage() {
   const { user } = useAuth();
   const {
+    isDemonstrationMode,
     vehicles,
     defaultVehicle,
     activeRequests,
@@ -39,9 +43,20 @@ export default function EmergencyAssistancePage() {
   const navigate = useNavigate();
   const initialMechanicId = searchParams.get('mechanicId') || '';
   const initialVehicleId = searchParams.get('vehicleId') || '';
+  const initialTabParam = searchParams.get('tab');
+  const initialRequestId = searchParams.get('requestId') || '';
 
-  const [activeTab, setActiveTab] = useState('new'); // 'new' | 'active' | 'tracking'
+  const [activeTab, setActiveTab] = useState(
+    ['new', 'active', 'tracking'].includes(initialTabParam) ? initialTabParam : 'new'
+  );
   const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t && ['new', 'active', 'tracking'].includes(t)) {
+      setActiveTab(t);
+    }
+  }, [searchParams]);
 
   // 11.1 Vehicle Selection
   const [vehicleMode, setVehicleMode] = useState(
@@ -772,20 +787,22 @@ export default function EmergencyAssistancePage() {
                 </div>
               </div>
 
-              {/* Developer-only status preview */}
-              <div style={{ background: '#f8fafc', border: '1px dashed #cbd5e1', borderRadius: '10px', padding: '12px' }}>
-                <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
-                  Development-Only UI Status Preview (In production, only mechanics/backend advance request states)
+              {/* Developer-only status preview (excluded from production builds and when demo mode is off) */}
+              {import.meta.env.DEV && isDemonstrationMode && (
+                <div style={{ background: '#f8fafc', border: '1px dashed #cbd5e1', borderRadius: '10px', padding: '12px' }}>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
+                    Development-Only UI Status Preview (In production, only mechanics/backend advance request states)
+                  </div>
+                  <select
+                    className="vo-select"
+                    value={currentActiveRequest.status}
+                    onChange={(e) => previewEmergencyStatus(currentActiveRequest.id, e.target.value)}
+                    aria-label="Developer preview request status"
+                  >
+                    {REQUEST_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
+                  </select>
                 </div>
-                <select
-                  className="vo-select"
-                  value={currentActiveRequest.status}
-                  onChange={(e) => previewEmergencyStatus(currentActiveRequest.id, e.target.value)}
-                  aria-label="Developer preview request status"
-                >
-                  {REQUEST_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
-                </select>
-              </div>
+              )}
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
                 <button type="button" className="vo-btn vo-btn--primary vo-btn--sm" onClick={() => setActiveTab('tracking')}>
@@ -809,9 +826,9 @@ export default function EmergencyAssistancePage() {
                   className="vo-btn vo-btn--secondary vo-btn--sm"
                   onClick={() => navigate(`/vehicle-owner/messages-support?requestId=${encodeURIComponent(currentActiveRequest.id)}`)}
                 >
-                  Contact Mechanic (Phase 05.5)
+                  Contact Mechanic
                 </button>
-                {currentActiveRequest.status !== 'Completed' && (
+                {isEmergencyRequestCancellable(currentActiveRequest.status) && (
                   <button
                     type="button"
                     className="vo-btn vo-btn--danger vo-btn--sm"

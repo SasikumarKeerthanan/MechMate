@@ -485,17 +485,27 @@ export const DEMO_RECOMMENDATIONS = [
 export const DEMO_NOTIFICATIONS = [
   {
     id: 'notif-1',
-    title: 'Demonstration Mode Active',
-    message: 'Dashboard and My Vehicles use isolated frontend demonstration data until Phase 06.',
-    time: 'Phase 05.1',
+    title: 'Provider Inquiry Reply (Demo)',
+    message: 'SpeedServe Auto Parts (Demo) replied to your inquiry INQ-DEMO-2011.',
+    time: 'Demo',
     read: false,
+    link: '/vehicle-owner/messages-support?tab=inquiries&inquiryId=demo-inq-1',
   },
   {
     id: 'notif-2',
+    title: 'Preferred Service Booking (Demo)',
+    message: 'BK-DEMO-1001 at Precision Tune Station is awaiting provider confirmation.',
+    time: 'Demo',
+    read: false,
+    link: '/vehicle-owner/activities?tab=bookings',
+  },
+  {
+    id: 'notif-3',
     title: 'Email Verified',
     message: 'Your Vehicle Owner account email verification is complete.',
     time: 'Active',
     read: true,
+    link: '/vehicle-owner/profile-settings?tab=security',
   },
 ];
 
@@ -738,5 +748,167 @@ export const DEMO_MECHANICS = [
     callout_fee: null,
     description: 'Demonstration general roadside mechanic supporting vans, three-wheelers, and motorbikes.',
     is_demo: true,
+  },
+];
+
+/* ── Phase 05.5: Messages, Support Tickets, FAQs & Preferences ───────────── */
+
+export const INQUIRY_STATUSES = ['Open', 'Pending', 'Replied', 'Resolved', 'Closed'];
+export const INQUIRY_CLOSED_STATUSES = ['Closed'];
+
+export const SUPPORT_TICKET_CATEGORIES = [
+  'Account and Login',
+  'Vehicle Management',
+  'Spare Parts and Providers',
+  'Service Booking',
+  'Emergency Assistance',
+  'AI Diagnosis',
+  'Technical Issue',
+  'Other',
+];
+
+export const SUPPORT_TICKET_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
+export const SUPPORT_TICKET_STATUSES = ['Open', 'In Progress', 'Awaiting Response', 'Resolved', 'Closed'];
+
+export const DEFAULT_NOTIFICATION_PREFERENCES = {
+  booking_updates: true,
+  emergency_updates: true,
+  inquiry_replies: true,
+  ticket_updates: true,
+  review_updates: true,
+  maintenance_reminders: false,
+  in_app_notifications: true,
+  email_updates: false,
+};
+
+export const DEMO_PROVIDER_INQUIRIES = [
+  {
+    id: 'demo-inq-1',
+    reference_no: 'INQ-DEMO-2011',
+    provider_id: 'demo-shop-201',
+    provider_name: 'SpeedServe Auto Parts (Demo)',
+    provider_type: 'shop',
+    subject: 'Availability check for Denso Front Brake Pads',
+    related_type: 'spare_part',
+    related_id: 'demo-part-1',
+    related_label: 'Denso Ceramic Front Brake Pad Set (DEN-BP-104)',
+    vehicle_id: 'demo-veh-1',
+    vehicle_label: 'Toyota Corolla Axio (2018)',
+    status: 'Replied',
+    unread_reply: true,
+    created_at: '2026-12-10 10:15',
+    updated_at: '2026-12-11 09:40',
+    is_demo: true,
+    messages: [
+      {
+        id: 'inq-msg-1',
+        sender_role: 'vehicle_owner',
+        sender_name: 'You',
+        text: 'Hello, could you confirm whether DEN-BP-104 fits a 2018 Toyota Corolla Axio Hybrid and if islandwide delivery is available?',
+        created_at: '2026-12-10 10:15',
+      },
+      {
+        id: 'inq-msg-2',
+        sender_role: 'provider',
+        sender_name: 'SpeedServe Auto Parts (Demo)',
+        text: '[Demonstration Reply] Yes, DEN-BP-104 is listed for 2015–2020 Corolla Axio models in our demo catalogue. Live stock confirmation will be enabled in Phase 06/18.',
+        created_at: '2026-12-11 09:40',
+        is_demo: true,
+      },
+    ],
+  },
+  {
+    id: 'demo-inq-2',
+    reference_no: 'INQ-DEMO-2004',
+    provider_id: 'demo-garage-301',
+    provider_name: 'Precision Tune Station (Demo)',
+    provider_type: 'garage',
+    subject: 'Hybrid battery cooling fan inspection inquiry',
+    related_type: 'service',
+    related_id: 'srv-301-1',
+    related_label: 'Full Periodic Maintenance Service',
+    vehicle_id: 'demo-veh-2',
+    vehicle_label: 'Honda Vezel (2016)',
+    status: 'Pending',
+    unread_reply: false,
+    created_at: '2026-12-09 15:20',
+    updated_at: '2026-12-09 15:20',
+    is_demo: true,
+    messages: [
+      {
+        id: 'inq-msg-3',
+        sender_role: 'vehicle_owner',
+        sender_name: 'You',
+        text: 'Hi, does your Full Periodic Maintenance Service include cleaning the hybrid battery cooling intake filter?',
+        created_at: '2026-12-09 15:20',
+      },
+    ],
+  },
+];
+
+export const DEMO_SUPPORT_TICKETS = [
+  {
+    id: 'demo-tkt-1',
+    reference_no: 'TKT-DEMO-0041',
+    subject: 'Question about updating my default vehicle mileage',
+    category: 'Vehicle Management',
+    priority: 'Medium',
+    status: 'Awaiting Response',
+    related_reference: 'Toyota Corolla Axio (2018)',
+    unread_reply: true,
+    created_at: '2026-12-08 14:10',
+    updated_at: '2026-12-09 11:05',
+    is_demo: true,
+    description: 'I would like to know when vehicle updates will persist to my cloud account across devices.',
+    messages: [
+      {
+        id: 'tkt-msg-1',
+        sender_role: 'vehicle_owner',
+        sender_name: 'You',
+        text: 'I would like to know when vehicle updates will persist to my cloud account across devices.',
+        created_at: '2026-12-08 14:10',
+      },
+      {
+        id: 'tkt-msg-2',
+        sender_role: 'admin',
+        sender_name: 'MechMate Support (Demo)',
+        text: '[Demonstration Support Response] Vehicle records currently run in isolated frontend demonstration mode. Cloud persistence will be connected in Phase 06.',
+        created_at: '2026-12-09 11:05',
+        is_demo: true,
+      },
+    ],
+  },
+];
+
+export const DEMO_FAQS = [
+  {
+    id: 'faq-1',
+    question: 'How do I add or manage my vehicles?',
+    answer: 'Open My Vehicles from the sidebar and click Add Vehicle. During Phase 05, vehicle records are stored in your current frontend demonstration session until Phase 06 Firestore APIs are connected.',
+  },
+  {
+    id: 'faq-2',
+    question: 'How do I search spare parts and compare prices?',
+    answer: 'Use Spare Parts Finder to search by part name, part number, or vehicle compatibility, and add up to 4 items to the Price Comparison tab. Image-based part recognition is scheduled for Phase 15.',
+  },
+  {
+    id: 'faq-3',
+    question: 'How does Emergency Mechanic Assistance work right now?',
+    answer: 'You can preview emergency request submission, mechanic selection, and status progression in Emergency Assistance. Live mechanic dispatch and GPS tracking will be activated in Phases 16 and 17.',
+  },
+  {
+    id: 'faq-4',
+    question: 'How do I reschedule or cancel a service booking?',
+    answer: 'Open My Activities → Service Bookings. Pending or preferred bookings can be rescheduled or cancelled in demonstration mode. Real provider confirmation is planned for Phase 17.',
+  },
+  {
+    id: 'faq-5',
+    question: 'How do I update my account information or email?',
+    answer: 'You can preview personal details and a local profile photo in My Profile & Settings → Personal Information. Persistent Firestore profile updates will be enabled in Phase 06, and email changes require a verified security workflow.',
+  },
+  {
+    id: 'faq-6',
+    question: 'How do I reset my password?',
+    answer: 'Use the Forgot Password link in the Security tab or on the Vehicle Owner login page to request a genuine Firebase Authentication password reset email.',
   },
 ];

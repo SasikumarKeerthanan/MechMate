@@ -9,22 +9,43 @@ import {
   DEMO_DIAGNOSIS_RECORDS,
   DEMO_RECOMMENDATIONS,
   DEMO_NOTIFICATIONS,
+  DEMO_PROVIDER_INQUIRIES,
+  DEMO_SUPPORT_TICKETS,
+  DEFAULT_NOTIFICATION_PREFERENCES,
 } from '../services/vehicleOwnerDemoData';
+import {
+  hasReviewForActivity,
+  isDemoModeEnabled,
+  isEmergencyRequestCancellable,
+  resolveVehiclesAfterRemoval,
+} from '../utils/vehicleOwnerValidation';
 
 const VehicleOwnerContext = createContext(null);
 
 const MAX_COMPARISON_ITEMS = 4;
+const DEMO_MODE_ENABLED = isDemoModeEnabled(
+  import.meta.env.DEV,
+  import.meta.env.VITE_ENABLE_VO_DEMO
+);
 
 export function VehicleOwnerProvider({ children }) {
   const { user } = useAuth();
   const sessionKey = user?.id || user?.firebase_uid || 'guest';
 
-  const [vehicles, setVehicles] = useState(() => createInitialDemoVehicles());
-  const [diagnosisRecords, setDiagnosisRecords] = useState(DEMO_DIAGNOSIS_RECORDS);
+  const [vehicles, setVehicles] = useState(() =>
+    DEMO_MODE_ENABLED ? createInitialDemoVehicles() : []
+  );
+  const [diagnosisRecords, setDiagnosisRecords] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_DIAGNOSIS_RECORDS : []
+  );
   const [comparisonParts, setComparisonParts] = useState([]);
-  const [serviceBookings, setServiceBookings] = useState(DEMO_SERVICE_BOOKINGS);
-  const [emergencyRequests, setEmergencyRequests] = useState(DEMO_COMPLETED_MECHANIC_REQUESTS);
-  const [reviews, setReviews] = useState(DEMO_REVIEWS);
+  const [serviceBookings, setServiceBookings] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_SERVICE_BOOKINGS : []
+  );
+  const [emergencyRequests, setEmergencyRequests] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_COMPLETED_MECHANIC_REQUESTS : []
+  );
+  const [reviews, setReviews] = useState(() => (DEMO_MODE_ENABLED ? DEMO_REVIEWS : []));
   const [recentActivities, setRecentActivities] = useState([
     {
       id: 'act-init-1',
@@ -43,7 +64,25 @@ export function VehicleOwnerProvider({ children }) {
       status: 'Demo',
     },
   ]);
-  const [notifications, setNotifications] = useState(DEMO_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_NOTIFICATIONS : []
+  );
+  const [inquiries, setInquiries] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_PROVIDER_INQUIRIES : []
+  );
+  const [supportTickets, setSupportTickets] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_SUPPORT_TICKETS : []
+  );
+  const [profilePreview, setProfilePreview] = useState({
+    name: '',
+    phone: '',
+    city: '',
+    district: '',
+    address: '',
+    postal_code: '',
+    avatar_url: '',
+  });
+  const [preferences, setPreferences] = useState(DEFAULT_NOTIFICATION_PREFERENCES);
 
   const objectUrlsRef = useRef(new Set());
 
@@ -56,13 +95,30 @@ export function VehicleOwnerProvider({ children }) {
 
   // Reset isolated demonstration state when authenticated user changes
   useEffect(() => {
-    setVehicles(createInitialDemoVehicles());
-    setDiagnosisRecords(DEMO_DIAGNOSIS_RECORDS);
+    setVehicles(DEMO_MODE_ENABLED ? createInitialDemoVehicles() : []);
+    setDiagnosisRecords(DEMO_MODE_ENABLED ? DEMO_DIAGNOSIS_RECORDS : []);
     setComparisonParts([]);
-    setServiceBookings(DEMO_SERVICE_BOOKINGS);
-    setEmergencyRequests(DEMO_COMPLETED_MECHANIC_REQUESTS);
-    setReviews(DEMO_REVIEWS);
-    setNotifications(DEMO_NOTIFICATIONS);
+    setServiceBookings(DEMO_MODE_ENABLED ? DEMO_SERVICE_BOOKINGS : []);
+    setEmergencyRequests(DEMO_MODE_ENABLED ? DEMO_COMPLETED_MECHANIC_REQUESTS : []);
+    setReviews(DEMO_MODE_ENABLED ? DEMO_REVIEWS : []);
+    setNotifications(DEMO_MODE_ENABLED ? DEMO_NOTIFICATIONS : []);
+    setInquiries(DEMO_MODE_ENABLED ? DEMO_PROVIDER_INQUIRIES : []);
+    setSupportTickets(DEMO_MODE_ENABLED ? DEMO_SUPPORT_TICKETS : []);
+    setProfilePreview((prev) => {
+      if (prev.avatar_url && prev.avatar_url.startsWith('blob:')) {
+        URL.revokeObjectURL(prev.avatar_url);
+      }
+      return {
+        name: '',
+        phone: '',
+        city: '',
+        district: '',
+        address: '',
+        postal_code: '',
+        avatar_url: '',
+      };
+    });
+    setPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
   }, [sessionKey]);
 
   // Clean up any temporary object URLs on unmount
@@ -167,11 +223,7 @@ export function VehicleOwnerProvider({ children }) {
           }
         }
 
-        const remaining = prev.filter((v) => v.id !== id);
-        if (remaining.length > 0 && !remaining.some((v) => v.is_default)) {
-          remaining[0] = { ...remaining[0], is_default: true };
-        }
-        return remaining;
+        return resolveVehiclesAfterRemoval(prev, id);
       });
 
       pushActivity('vehicle_removed', 'Vehicle removed (Demo)', removedLabel, 'Removed');
@@ -275,7 +327,7 @@ export function VehicleOwnerProvider({ children }) {
       let cancelledTitle = 'Emergency request';
       setEmergencyRequests((prev) =>
         prev.map((r) => {
-          if (r.id === reqId && r.status !== 'Completed') {
+          if (r.id === reqId && isEmergencyRequestCancellable(r.status)) {
             cancelledTitle = r.reference_no || r.id;
             return { ...r, status: 'Cancelled', cancellation_reason: reason };
           }
@@ -378,7 +430,7 @@ export function VehicleOwnerProvider({ children }) {
       title,
       comment,
     }) => {
-      if (reviews.some((r) => r.activity_id === activity_id)) {
+      if (hasReviewForActivity(reviews, activity_type, activity_id)) {
         return { error: 'A review has already been submitted for this activity.' };
       }
 
@@ -449,6 +501,233 @@ export function VehicleOwnerProvider({ children }) {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
 
+  const markNotificationRead = useCallback((notifId) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
+    );
+  }, []);
+
+  const createInquiry = useCallback(
+    (payload) => {
+      const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      const newInquiry = {
+        id: `demo-inq-${Date.now()}`,
+        reference_no: `INQ-DEMO-${String(Math.floor(1000 + Math.random() * 9000))}`,
+        provider_id: payload.provider_id,
+        provider_name: payload.provider_name,
+        provider_type: payload.provider_type,
+        subject: payload.subject.trim(),
+        related_type: payload.related_type || null,
+        related_id: payload.related_id || null,
+        related_label: payload.related_label || '',
+        vehicle_id: payload.vehicle_id || null,
+        vehicle_label: payload.vehicle_label || '',
+        status: 'Pending',
+        unread_reply: false,
+        created_at: now,
+        updated_at: now,
+        is_demo: true,
+        messages: [
+          {
+            id: `inq-msg-${Date.now()}`,
+            sender_role: 'vehicle_owner',
+            sender_name: 'You',
+            text: payload.message.trim(),
+            attachment: payload.attachment || null,
+            created_at: now,
+          },
+        ],
+      };
+      setInquiries((prev) => [newInquiry, ...prev]);
+      pushActivity('inquiry_sent', 'Provider inquiry created (Demo)', `${payload.provider_name}: ${payload.subject.trim()}`, 'Pending');
+      return { inquiry: newInquiry };
+    },
+    [pushActivity]
+  );
+
+  const replyToInquiry = useCallback(
+    (inquiryId, message, attachment = null) => {
+      const text = (message || '').trim();
+      if (!text) return { error: 'Reply message cannot be empty.' };
+      const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      let blocked = false;
+      setInquiries((prev) =>
+        prev.map((inq) => {
+          if (inq.id !== inquiryId) return inq;
+          if (inq.status === 'Closed') {
+            blocked = true;
+            return inq;
+          }
+          return {
+            ...inq,
+            status: inq.status === 'Resolved' ? 'Open' : 'Pending',
+            unread_reply: false,
+            updated_at: now,
+            messages: [
+              ...(inq.messages || []),
+              {
+                id: `inq-msg-${Date.now()}`,
+                sender_role: 'vehicle_owner',
+                sender_name: 'You',
+                text,
+                attachment,
+                created_at: now,
+              },
+            ],
+          };
+        })
+      );
+      if (blocked) return { error: 'Closed inquiries cannot receive additional replies.' };
+      pushActivity('inquiry_reply', 'Inquiry reply added (Demo)', inquiryId, 'Updated');
+      return { success: true };
+    },
+    [pushActivity]
+  );
+
+  const closeInquiry = useCallback(
+    (inquiryId) => {
+      const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      setInquiries((prev) =>
+        prev.map((inq) =>
+          inq.id === inquiryId
+            ? { ...inq, status: 'Closed', unread_reply: false, updated_at: now }
+            : inq
+        )
+      );
+      pushActivity('inquiry_closed', 'Inquiry closed (Demo)', inquiryId, 'Closed');
+    },
+    [pushActivity]
+  );
+
+  const markInquiryRead = useCallback((inquiryId) => {
+    setInquiries((prev) =>
+      prev.map((inq) => (inq.id === inquiryId ? { ...inq, unread_reply: false } : inq))
+    );
+  }, []);
+
+  const createSupportTicket = useCallback(
+    (payload) => {
+      const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      const newTicket = {
+        id: `demo-tkt-${Date.now()}`,
+        reference_no: `TKT-DEMO-${String(Math.floor(1000 + Math.random() * 9000))}`,
+        subject: payload.subject.trim(),
+        category: payload.category,
+        priority: payload.priority || 'Medium',
+        status: 'Open',
+        related_reference: payload.related_reference?.trim() || '',
+        unread_reply: false,
+        created_at: now,
+        updated_at: now,
+        is_demo: true,
+        description: payload.description.trim(),
+        messages: [
+          {
+            id: `tkt-msg-${Date.now()}`,
+            sender_role: 'vehicle_owner',
+            sender_name: 'You',
+            text: payload.description.trim(),
+            attachment: payload.attachment || null,
+            created_at: now,
+          },
+        ],
+      };
+      setSupportTickets((prev) => [newTicket, ...prev]);
+      pushActivity('ticket_created', 'Support ticket created (Demo)', payload.subject.trim(), 'Open');
+      return { ticket: newTicket };
+    },
+    [pushActivity]
+  );
+
+  const replyToSupportTicket = useCallback(
+    (ticketId, message, attachment = null) => {
+      const text = (message || '').trim();
+      if (!text) return { error: 'Reply message cannot be empty.' };
+      const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      let blocked = false;
+      setSupportTickets((prev) =>
+        prev.map((tkt) => {
+          if (tkt.id !== ticketId) return tkt;
+          if (tkt.status === 'Closed') {
+            blocked = true;
+            return tkt;
+          }
+          return {
+            ...tkt,
+            unread_reply: false,
+            updated_at: now,
+            messages: [
+              ...(tkt.messages || []),
+              {
+                id: `tkt-msg-${Date.now()}`,
+                sender_role: 'vehicle_owner',
+                sender_name: 'You',
+                text,
+                attachment,
+                created_at: now,
+              },
+            ],
+          };
+        })
+      );
+      if (blocked) return { error: 'Closed support tickets cannot receive additional replies.' };
+      pushActivity('ticket_reply', 'Support ticket reply added (Demo)', ticketId, 'Updated');
+      return { success: true };
+    },
+    [pushActivity]
+  );
+
+  const closeSupportTicket = useCallback(
+    (ticketId) => {
+      const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      setSupportTickets((prev) =>
+        prev.map((tkt) =>
+          tkt.id === ticketId
+            ? { ...tkt, status: 'Closed', unread_reply: false, updated_at: now }
+            : tkt
+        )
+      );
+      pushActivity('ticket_closed', 'Support ticket closed (Demo)', ticketId, 'Closed');
+    },
+    [pushActivity]
+  );
+
+  const markTicketRead = useCallback((ticketId) => {
+    setSupportTickets((prev) =>
+      prev.map((tkt) => (tkt.id === ticketId ? { ...tkt, unread_reply: false } : tkt))
+    );
+  }, []);
+
+  const updateProfilePreview = useCallback(
+    (updates) => {
+      if (updates.avatar_url) {
+        trackObjectUrl(updates.avatar_url);
+      }
+      setProfilePreview((prev) => {
+        if (updates.avatar_url && prev.avatar_url && prev.avatar_url !== updates.avatar_url) {
+          revokeObjectUrl(prev.avatar_url);
+        }
+        return { ...prev, ...updates };
+      });
+    },
+    [trackObjectUrl, revokeObjectUrl]
+  );
+
+  const removeProfileAvatar = useCallback(() => {
+    setProfilePreview((prev) => {
+      if (prev.avatar_url) revokeObjectUrl(prev.avatar_url);
+      return { ...prev, avatar_url: '' };
+    });
+  }, [revokeObjectUrl]);
+
+  const updatePreferences = useCallback((updates) => {
+    setPreferences((prev) => ({ ...prev, ...updates }));
+  }, []);
+
+  const resetPreferences = useCallback(() => {
+    setPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
+  }, []);
+
   const activeRequests = emergencyRequests.filter(
     (r) => !['Completed', 'Cancelled', 'Rejected'].includes(r.status)
   );
@@ -457,7 +736,7 @@ export function VehicleOwnerProvider({ children }) {
   return (
     <VehicleOwnerContext.Provider
       value={{
-        isDemonstrationMode: true,
+        isDemonstrationMode: DEMO_MODE_ENABLED,
         vehicles,
         defaultVehicle,
         activeRequests,
@@ -470,6 +749,10 @@ export function VehicleOwnerProvider({ children }) {
         recommendations: DEMO_RECOMMENDATIONS,
         recentActivities,
         notifications,
+        inquiries,
+        supportTickets,
+        profilePreview,
+        preferences,
         addVehicle,
         updateVehicle,
         removeVehicle,
@@ -487,6 +770,19 @@ export function VehicleOwnerProvider({ children }) {
         updateReview,
         removeReview,
         markAllNotificationsRead,
+        markNotificationRead,
+        createInquiry,
+        replyToInquiry,
+        closeInquiry,
+        markInquiryRead,
+        createSupportTicket,
+        replyToSupportTicket,
+        closeSupportTicket,
+        markTicketRead,
+        updateProfilePreview,
+        removeProfileAvatar,
+        updatePreferences,
+        resetPreferences,
       }}
     >
       {children}

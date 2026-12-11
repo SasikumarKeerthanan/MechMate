@@ -135,7 +135,7 @@ export default function VehicleOwnerLayout() {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   const { user, logout } = useAuth();
-  const { notifications, markAllNotificationsRead } = useVehicleOwner();
+  const { isDemonstrationMode, notifications, profilePreview, markAllNotificationsRead, markNotificationRead } = useVehicleOwner();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -160,8 +160,19 @@ export default function VehicleOwnerLayout() {
         setShowProfileMenu(false);
       }
     };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowNotifications(false);
+        setShowProfileMenu(false);
+        setMobileOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const handleLogout = () => {
@@ -261,9 +272,11 @@ export default function VehicleOwnerLayout() {
           </div>
 
           <div className="vo-header-right">
-            <span className="vo-demo-pill" title="Frontend demonstration mode until Phase 06">
-              Phase 05.1 Preview Data
-            </span>
+            {isDemonstrationMode && (
+              <span className="vo-demo-pill" title="Frontend demonstration mode until Phase 06">
+                Demonstration Preview
+              </span>
+            )}
 
             {/* Notification Dropdown */}
             <div className="vo-dropdown-wrap" ref={notifRef}>
@@ -307,11 +320,21 @@ export default function VehicleOwnerLayout() {
                       </div>
                     ) : (
                       notifications.map((n) => (
-                        <div key={n.id} className={`vo-notif-item ${!n.read ? 'unread' : ''}`}>
+                        <button
+                          key={n.id}
+                          type="button"
+                          className={`vo-notif-item ${!n.read ? 'unread' : ''}`}
+                          style={{ width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer' }}
+                          onClick={() => {
+                            markNotificationRead(n.id);
+                            setShowNotifications(false);
+                            navigate(n.link || '/vehicle-owner/messages-support');
+                          }}
+                        >
                           <div className="vo-notif-title">{n.title}</div>
                           <div className="vo-notif-msg">{n.message}</div>
                           <div className="vo-notif-time">{n.time}</div>
-                        </div>
+                        </button>
                       ))
                     )}
                   </div>
@@ -331,7 +354,17 @@ export default function VehicleOwnerLayout() {
                 aria-expanded={showProfileMenu}
                 aria-label="Account menu"
               >
-                <span className="vo-profile-avatar">{userInitial}</span>
+                <span className="vo-profile-avatar" style={{ overflow: 'hidden' }}>
+                  {profilePreview?.avatar_url ? (
+                    <img
+                      src={profilePreview.avatar_url}
+                      alt={`${userName} avatar`}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    userInitial
+                  )}
+                </span>
                 <span className="vo-profile-name">{userName}</span>
               </button>
 

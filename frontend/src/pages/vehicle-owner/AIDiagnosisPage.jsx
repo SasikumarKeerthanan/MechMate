@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
 import VehicleSelector from '../../components/vehicle-owner/VehicleSelector';
 import DiagnosisResultView from '../../components/vehicle-owner/DiagnosisResultView';
+import { isWithinDateRange } from '../../utils/vehicleOwnerValidation';
 import './VehicleOwnerPages.css';
 
 const PROBLEM_CONDITIONS = [
@@ -76,13 +77,21 @@ export default function AIDiagnosisPage() {
   const [transcriptPreview, setTranscriptPreview] = useState('');
   const streamRef = useRef(null);
   const timerRef = useRef(null);
+  const micRequestIdRef = useRef(0);
 
   // History tab filters
   const [historySearch, setHistorySearch] = useState('');
   const [historyVehicleFilter, setHistoryVehicleFilter] = useState('all');
   const [historySeverityFilter, setHistorySeverityFilter] = useState('all');
+  const [historyDateFrom, setHistoryDateFrom] = useState('');
+  const [historyDateTo, setHistoryDateTo] = useState('');
   const [historySort, setHistorySort] = useState('newest');
   const [modalHistoryResult, setModalHistoryResult] = useState(null);
+
+  const historyDateError =
+    historyDateFrom && historyDateTo && historyDateFrom > historyDateTo
+      ? 'From date cannot be later than To date.'
+      : '';
 
   // Sync ?vehicleId= if navigated dynamically
   useEffect(() => {
@@ -94,6 +103,7 @@ export default function AIDiagnosisPage() {
 
   // Cleanup microphone stream and timer on unmount
   const stopStream = () => {
+    micRequestIdRef.current += 1;
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -108,6 +118,13 @@ export default function AIDiagnosisPage() {
     return () => stopStream();
   }, []);
 
+  useEffect(() => {
+    if (activeTab !== 'new') {
+      stopStream();
+      setRecordingState((prev) => (prev === 'recording' ? 'idle' : prev));
+    }
+  }, [activeTab]);
+
   const formatDuration = (secs) => {
     const mins = Math.floor(secs / 60);
     const rem = secs % 60;
@@ -117,13 +134,19 @@ export default function AIDiagnosisPage() {
   const handleStartRecording = async () => {
     if (!mediaSupported) {
       setRecordingState('error');
-      setVoiceError('Microphone recording is not supported in this browser.');
+      setVoiceError('Microphone access is not supported in this browser.');
       return;
     }
 
+    const requestId = micRequestIdRef.current + 1;
+    micRequestIdRef.current = requestId;
     setVoiceError('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (micRequestIdRef.current !== requestId) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       setRecordingSeconds(0);
       setRecordingState('recording');
@@ -132,6 +155,7 @@ export default function AIDiagnosisPage() {
         setRecordingSeconds((prev) => prev + 1);
       }, 1000);
     } catch {
+      if (micRequestIdRef.current !== requestId) return;
       setRecordingState('error');
       setVoiceError(
         'Microphone permission was denied or no microphone is available. Please type your symptoms instead.'
@@ -226,6 +250,9 @@ export default function AIDiagnosisPage() {
       ) {
         return false;
       }
+      if (!historyDateError && !isWithinDateRange(rec.date, historyDateFrom, historyDateTo)) {
+        return false;
+      }
       if (!term) return true;
       return (
         rec.vehicle_name?.toLowerCase().includes(term) ||
@@ -239,7 +266,7 @@ export default function AIDiagnosisPage() {
       if (historySort === 'oldest') return String(a.date).localeCompare(String(b.date));
       return String(b.date).localeCompare(String(a.date));
     });
-  }, [diagnosisRecords, historySearch, historyVehicleFilter, historySeverityFilter, historySort]);
+  }, [diagnosisRecords, historySearch, historyVehicleFilter, historySeverityFilter, historyDateFrom, historyDateTo, historyDateError, historySort]);
 
   return (
     <div className="vo-page">
@@ -650,6 +677,20 @@ export default function AIDiagnosisPage() {
               <option value="Critical">Critical</option>
               <option value="Unknown">Unknown</option>
             </select>
+            <input
+              type="date"
+              className="vo-select"
+              value={historyDateFrom}
+              onChange={(e) => setHistoryDateFrom(e.target.value)}
+              aria-label="Filter diagnosis history from date"
+            />
+            <input
+              type="date"
+              className="vo-select"
+              value={historyDateTo}
+              onChange={(e) => setHistoryDateTo(e.target.value)}
+              aria-label="Filter diagnosis history to date"
+            />
             <select
               className="vo-select"
               value={historySort}
@@ -659,7 +700,7 @@ export default function AIDiagnosisPage() {
               <option value="newest">Newest First</option>
               <option value="oldest">Oldest First</option>
             </select>
-            {(historySearch || historyVehicleFilter !== 'all' || historySeverityFilter !== 'all') && (
+            {(historySearch || historyVehicleFilter !== 'all' || historySeverityFilter !== 'all' || historyDateFrom || historyDateTo) && (
               <button
                 type="button"
                 className="vo-btn vo-btn--secondary vo-btn--sm"
@@ -667,12 +708,15 @@ export default function AIDiagnosisPage() {
                   setHistorySearch('');
                   setHistoryVehicleFilter('all');
                   setHistorySeverityFilter('all');
+                  setHistoryDateFrom('');
+                  setHistoryDateTo('');
                 }}
               >
                 Clear Filters
               </button>
             )}
           </div>
+          {historyDateError && <span className="vo-error-text">{historyDateError}</span>}
 
           {diagnosisRecords.length === 0 ? (
             <div className="vo-empty-state">No diagnosis history records yet.</div>

@@ -12,6 +12,11 @@ import BookingDetailsModal from '../../components/vehicle-owner/BookingDetailsMo
 import RescheduleBookingModal from '../../components/vehicle-owner/RescheduleBookingModal';
 import ReviewFormModal from '../../components/vehicle-owner/ReviewFormModal';
 import ProviderDetailsModal from '../../components/vehicle-owner/ProviderDetailsModal';
+import {
+  EMERGENCY_REQUEST_FLOW,
+  hasReviewForActivity,
+  isEmergencyRequestCancellable,
+} from '../../utils/vehicleOwnerValidation';
 import './VehicleOwnerPages.css';
 
 const VALID_TABS = ['bookings', 'requests', 'reviews'];
@@ -20,7 +25,7 @@ const BOOKING_UPCOMING_STATUSES = ['Pending', 'Confirmed', 'In Progress', 'Resch
 const BOOKING_CANCELLED_STATUSES = ['Cancelled', 'Rejected'];
 const REQUEST_TERMINAL_STATUSES = ['Completed', 'Cancelled', 'Rejected'];
 
-const REQUEST_STATUS_FLOW = ['Submitted', 'Mechanic Assigned', 'En Route', 'In Progress', 'Completed'];
+const REQUEST_STATUS_FLOW = EMERGENCY_REQUEST_FLOW;
 
 function getBookingBadgeClass(status) {
   switch (status) {
@@ -312,7 +317,7 @@ export default function MyActivitiesPage() {
   const eligibleActivities = useMemo(() => {
     const items = [];
     serviceBookings.forEach((b) => {
-      if (b.status === 'Completed' && !reviewedActivityIds.has(b.id)) {
+      if (b.status === 'Completed' && !hasReviewForActivity(reviews, 'service_booking', b.id)) {
         items.push({
           activity_id: b.id,
           activity_type: 'service_booking',
@@ -325,7 +330,7 @@ export default function MyActivitiesPage() {
       }
     });
     emergencyRequests.forEach((r) => {
-      if (r.status === 'Completed' && r.mechanic_id && !reviewedActivityIds.has(r.id)) {
+      if (r.status === 'Completed' && r.mechanic_id && !hasReviewForActivity(reviews, 'mechanic_request', r.id)) {
         items.push({
           activity_id: r.id,
           activity_type: 'mechanic_request',
@@ -769,7 +774,7 @@ export default function MyActivitiesPage() {
               {filteredBookings.map((b) => {
                 const isTerminal = BOOKING_TERMINAL_STATUSES.includes(b.status);
                 const canModify = !isTerminal && b.status !== 'In Progress';
-                const hasReview = reviewedActivityIds.has(b.id);
+                const hasReview = hasReviewForActivity(reviews, 'service_booking', b.id);
                 const canReview = b.status === 'Completed' && !hasReview;
 
                 return (
@@ -1019,8 +1024,8 @@ export default function MyActivitiesPage() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {filteredRequests.map((r) => {
-                const isActive = !REQUEST_TERMINAL_STATUSES.includes(r.status);
-                const hasReview = reviewedActivityIds.has(r.id);
+                const isActive = isEmergencyRequestCancellable(r.status);
+                const hasReview = hasReviewForActivity(reviews, 'mechanic_request', r.id);
                 const canReview = r.status === 'Completed' && Boolean(r.mechanic_id) && !hasReview;
 
                 return (
@@ -1076,7 +1081,7 @@ export default function MyActivitiesPage() {
                       </button>
                       {isActive && (
                         <Link
-                          to="/vehicle-owner/emergency-assistance"
+                          to={`/vehicle-owner/emergency-assistance?tab=tracking&requestId=${encodeURIComponent(r.id)}`}
                           className="vo-btn vo-btn--secondary vo-btn--sm"
                         >
                           View Live Tracking
@@ -1341,7 +1346,7 @@ export default function MyActivitiesPage() {
       {/* ================= MODALS ================= */}
       <BookingDetailsModal
         booking={selectedBooking}
-        hasReview={selectedBooking ? reviewedActivityIds.has(selectedBooking.id) : false}
+        hasReview={selectedBooking ? hasReviewForActivity(reviews, 'service_booking', selectedBooking.id) : false}
         onClose={() => setSelectedBooking(null)}
         onViewServiceCentre={openServiceCentreDetails}
         onReschedule={(b) => setRescheduleTarget(b)}
@@ -1530,15 +1535,15 @@ export default function MyActivitiesPage() {
                       View Mechanic Profile
                     </button>
                   )}
-                  {!REQUEST_TERMINAL_STATUSES.includes(selectedRequest.status) && (
+                  {isEmergencyRequestCancellable(selectedRequest.status) && (
                     <Link
-                      to="/vehicle-owner/emergency-assistance"
+                      to={`/vehicle-owner/emergency-assistance?tab=tracking&requestId=${encodeURIComponent(selectedRequest.id)}`}
                       className="vo-btn vo-btn--secondary vo-btn--sm"
                     >
                       View Live Tracking
                     </Link>
                   )}
-                  {!REQUEST_TERMINAL_STATUSES.includes(selectedRequest.status) && (
+                  {isEmergencyRequestCancellable(selectedRequest.status) && (
                     <button
                       type="button"
                       className="vo-btn vo-btn--danger vo-btn--sm"
@@ -1552,7 +1557,7 @@ export default function MyActivitiesPage() {
                   )}
                   {selectedRequest.status === 'Completed' &&
                     selectedRequest.mechanic_id &&
-                    !reviewedActivityIds.has(selectedRequest.id) && (
+                    !hasReviewForActivity(reviews, 'mechanic_request', selectedRequest.id) && (
                       <button
                         type="button"
                         className="vo-btn vo-btn--primary vo-btn--sm"

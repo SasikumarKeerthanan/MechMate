@@ -7,6 +7,10 @@ import {
   DEMO_SHOPS,
   DEMO_IMAGE_IDENTIFICATION_SAMPLE,
 } from '../../services/vehicleOwnerDemoData';
+import {
+  computePartCompatibility,
+  evaluatePriceComparisonEligibility,
+} from '../../utils/vehicleOwnerValidation';
 import VehicleSelector from '../../components/vehicle-owner/VehicleSelector';
 import SparePartDetailsModal from '../../components/vehicle-owner/SparePartDetailsModal';
 import ProviderDetailsModal from '../../components/vehicle-owner/ProviderDetailsModal';
@@ -16,34 +20,7 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function computeCompatibility(part, activeVehicle) {
-  if (!activeVehicle) {
-    return { status: 'unconfirmed', label: 'Select vehicle to check fit', badgeClass: 'vo-badge--slate' };
-  }
-  if (part.universal_fit) {
-    return { status: 'universal', label: 'Universal fit', badgeClass: 'vo-badge--blue' };
-  }
-
-  const types = part.compatible_vehicle_types || [];
-  const makes = part.compatible_makes || [];
-  const models = part.compatible_models || [];
-
-  if (types.length === 0 && makes.length === 0 && models.length === 0) {
-    return { status: 'unconfirmed', label: 'Compatibility not confirmed', badgeClass: 'vo-badge--amber' };
-  }
-
-  const typeMatch = types.length === 0 || types.includes(activeVehicle.vehicle_type);
-  const makeMatch = makes.length === 0 || makes.includes(activeVehicle.brand);
-  const modelMatch = models.length === 0 || models.includes(activeVehicle.model);
-
-  if (typeMatch && makeMatch && modelMatch) {
-    return { status: 'compatible', label: 'Compatible (Demo Records)', badgeClass: 'vo-badge--green' };
-  }
-
-  if (makes.length > 0 && !makeMatch) {
-    return { status: 'incompatible', label: 'Not compatible', badgeClass: 'vo-badge--slate' };
-  }
-
-  return { status: 'unconfirmed', label: 'Compatibility not confirmed', badgeClass: 'vo-badge--amber' };
+  return computePartCompatibility(part, activeVehicle);
 }
 
 function availabilityRank(avail) {
@@ -104,6 +81,7 @@ export default function SparePartsFinderPage() {
   const [availabilityFilter, setAvailabilityFilter] = useState('all');
   const [conditionFilter, setConditionFilter] = useState('all');
   const [warrantyFilter, setWarrantyFilter] = useState('all');
+  const [compatibilityFilter, setCompatibilityFilter] = useState('all');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [sortBy, setSortBy] = useState('relevance');
@@ -161,6 +139,10 @@ export default function SparePartsFinderPage() {
       if (availabilityFilter !== 'all' && part.availability !== availabilityFilter) return false;
       if (conditionFilter !== 'all' && part.condition !== conditionFilter) return false;
       if (warrantyFilter === 'with_warranty' && !part.warranty) return false;
+      if (compatibilityFilter !== 'all') {
+        const compStatus = computeCompatibility(part, activeVehicle).status;
+        if (compStatus !== compatibilityFilter) return false;
+      }
       if (min !== null && !Number.isNaN(min) && part.price < min) return false;
       if (max !== null && !Number.isNaN(max) && part.price > max) return false;
 
@@ -194,6 +176,7 @@ export default function SparePartsFinderPage() {
     availabilityFilter,
     conditionFilter,
     warrantyFilter,
+    compatibilityFilter,
     minPrice,
     maxPrice,
     sortBy,
@@ -218,6 +201,7 @@ export default function SparePartsFinderPage() {
     setAvailabilityFilter('all');
     setConditionFilter('all');
     setWarrantyFilter('all');
+    setCompatibilityFilter('all');
     setMinPrice('');
     setMaxPrice('');
     setSortBy('relevance');
@@ -273,17 +257,13 @@ export default function SparePartsFinderPage() {
     }, 350);
   };
 
-  // Price Comparison helpers
-  const comparableParts = useMemo(() => {
-    if (comparisonParts.length < 2) return false;
-    const firstCat = comparisonParts[0].category;
-    return comparisonParts.every((p) => p.category === firstCat);
-  }, [comparisonParts]);
-
-  const lowestComparablePrice = useMemo(() => {
-    if (!comparableParts || comparisonParts.length < 2) return null;
-    return Math.min(...comparisonParts.map((p) => p.price));
-  }, [comparableParts, comparisonParts]);
+  // Price Comparison helpers (VO-10: strict equivalence check)
+  const priceComparison = useMemo(
+    () => evaluatePriceComparisonEligibility(comparisonParts),
+    [comparisonParts]
+  );
+  const comparableParts = priceComparison.comparable;
+  const lowestComparablePrice = priceComparison.lowestPrice;
 
   return (
     <div className="vo-page">
@@ -445,6 +425,19 @@ export default function SparePartsFinderPage() {
             >
               <option value="all">Any Warranty</option>
               <option value="with_warranty">With Warranty Only</option>
+            </select>
+
+            <select
+              className="vo-select"
+              value={compatibilityFilter}
+              onChange={(e) => setCompatibilityFilter(e.target.value)}
+              aria-label="Filter by vehicle compatibility"
+            >
+              <option value="all">All Compatibility</option>
+              <option value="compatible">Compatible</option>
+              <option value="universal">Universal Fit</option>
+              <option value="unconfirmed">Compatibility Not Confirmed</option>
+              <option value="incompatible">Not Compatible</option>
             </select>
 
             <input
@@ -817,7 +810,7 @@ export default function SparePartsFinderPage() {
                     fontSize: '0.84rem',
                   }}
                 >
-                  <strong>Notice:</strong> Selected items belong to different categories and are not directly equivalent. Lowest-price highlighting is disabled.
+                  <strong>Notice:</strong> {priceComparison.reason}
                 </div>
               )}
 

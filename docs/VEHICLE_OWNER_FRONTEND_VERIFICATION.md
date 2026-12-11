@@ -1,0 +1,83 @@
+# Vehicle Owner Frontend Verification (Phase 05.6)
+
+## 1. Approved Vehicle Owner Pages (VO01–VO09)
+
+| ID | Page | Route | Status |
+|---|---|---|---|
+| VO01 | Dashboard | `/vehicle-owner/dashboard` | Implemented (Frontend Preview) |
+| VO02 | My Vehicles | `/vehicle-owner/my-vehicles` | Implemented (Frontend Preview) |
+| VO03 | AI Vehicle Diagnosis | `/vehicle-owner/diagnosis` | Implemented (UI + Static Demo Fixture) |
+| VO04 | Spare Parts Finder | `/vehicle-owner/spare-parts` | Implemented (Frontend Preview) |
+| VO05 | Find Service Providers | `/vehicle-owner/service-providers` | Implemented (Frontend Preview) |
+| VO06 | Emergency Assistance | `/vehicle-owner/emergency-assistance` | Implemented (Frontend Preview) |
+| VO07 | My Activities | `/vehicle-owner/activities` | Implemented (Frontend Preview) |
+| VO08 | Messages & Support | `/vehicle-owner/messages-support` | Implemented (Frontend Preview) |
+| VO09 | My Profile & Settings | `/vehicle-owner/profile-settings` | Implemented (Frontend Preview + Auth Overview) |
+
+## 2. Demonstration Mode Configuration
+
+- `VehicleOwnerContext.jsx` enables demonstration business data **only** when both conditions hold:
+  `import.meta.env.DEV && import.meta.env.VITE_ENABLE_VO_DEMO === 'true'`
+- In production builds (`import.meta.env.DEV === false`), demonstration mode is always disabled regardless of environment variables; business arrays initialise to `[]` and empty/unavailable states are rendered.
+- Developers can enable demonstration fixtures locally by setting `VITE_ENABLE_VO_DEMO=true` in `frontend/.env.local` (documented in `frontend/.env.example`).
+- Development-only emergency status preview controls in `EmergencyAssistancePage.jsx` are strictly gated behind `import.meta.env.DEV && isDemonstrationMode`.
+- Genuine Firebase authentication, email verification, role checks, and logout remain mandatory via `AuthContext.jsx` and `ProtectedRoute.jsx`.
+
+## 3. Complete Issue Register (VO-01 through VO-45)
+
+| Issue | Title | Disposition | Evidence / Notes | Target Phase |
+|---|---|---|---|---|
+| VO-01 | Vehicle persistence | Deferred to a later phase | Frontend state in `VehicleOwnerContext.jsx` only | Phase 06 |
+| VO-02 | Vehicle reference data integration | Deferred to a later phase | Static reference data in `vehicleOwnerDemoData.js` | Phase 06 |
+| VO-03 | Permanent vehicle image handling | Deferred to a later phase | Local `blob:` URL previews only | Phase 06 |
+| VO-04 | Actual notifications | Deferred to a later phase | Static demo notifications until backend dispatch | Phase 18 |
+| VO-05 | Actual diagnosis and request records | Deferred to a later phase | Static demo fixtures only | Phase 06 / 14 / 17 |
+| VO-06 | Placeholder pages replaced | Verified by source inspection | All 9 routes in `App.jsx` render real pages | Phase 05.6 |
+| VO-07 | Vehicle Owner Dashboard & My Vehicles browser test | Pending manual verification | Live browser execution pending | Manual QA |
+| VO-08 | Vehicle image lifecycle (`blob:` URLs) | Verified by source inspection | `VehicleFormModal.jsx` transfers ownership on save, revokes on cancel/replace; `VehicleOwnerContext.jsx` revokes on update/remove/session change/unmount | Phase 05.6 |
+| VO-09 | Cross-module vehicle category consistency | Deferred to a later phase | Shared backend alignment pending | Phase 06 / 09 |
+| VO-10 | Price comparison eligibility | Passed automated testing | `evaluatePriceComparisonEligibility` in `vehicleOwnerValidation.js` + unit test | Phase 05.6 |
+| VO-11 | Voice recording & transcription integration | Deferred to a later phase | `AIDiagnosisPage.jsx` mic permission/timer preview only; speech-to-text pending | Phase 14 |
+| VO-12 | Spare part compatibility filtering | Passed automated testing | `computePartCompatibility` + dedicated filter in `SparePartsFinderPage.jsx` + unit test | Phase 05.6 |
+| VO-13 | Diagnosis history date filtering | Passed automated testing | `isWithinDateRange` + From/To date inputs in `AIDiagnosisPage.jsx` + unit test | Phase 05.6 |
+| VO-14 | Shop information navigation | Verified by source inspection | `SparePartsFinderPage.jsx` / `SparePartDetailsModal.jsx` open `ProviderDetailsModal` | Phase 05.6 |
+| VO-15 | Spare part inquiry navigation | Verified by source inspection | Navigates to `/vehicle-owner/messages-support?partId=...` without auto-submitting | Phase 05.6 |
+| VO-16 | Actual spare part and diagnosis data | Deferred to a later phase | Demonstration catalogue/fixtures only | Phase 06 / 14 / 15 |
+| VO-17 | Diagnosis & Spare Parts browser test | Pending manual verification | Live browser execution pending | Manual QA |
+| VO-18 | Real nearby provider calculations | Deferred to a later phase | Google Maps distance/geocoding pending | Phase 16 |
+| VO-19 | Provider rating filters | Verified by source inspection | `DEMO_SERVICE_CENTRES` and `DEMO_MECHANICS` omit fabricated ratings; rating filters deferred until real review aggregates exist | Phase 06 |
+| VO-20 | Appointment availability checks | Deferred to a later phase | Preferred appointments labelled unconfirmed | Phase 17 |
+| VO-21 | Final active emergency request policy | Deferred to a later phase | Backend concurrency rules pending | Phase 17 |
+| VO-22 | Development-only status controls | Verified by source inspection | Gated behind `import.meta.env.DEV && isDemonstrationMode` in `EmergencyAssistancePage.jsx` | Phase 05.6 |
+| VO-23 | Emergency request cancellation restrictions | Passed automated testing | `isEmergencyRequestCancellable` centralised & unit tested | Phase 05.6 |
+| VO-24 | Provider inquiry navigation | Verified by source inspection | `ProviderDetailsModal.jsx` navigates to `/vehicle-owner/messages-support?providerId=...` | Phase 05.6 |
+| VO-25 | Real provider listings | Deferred to a later phase | Demonstration providers only | Phase 06 |
+| VO-26 | Find Service Providers & Emergency browser test | Pending manual verification | Live browser execution pending | Manual QA |
+| VO-27 | Live Tracking request context | Verified by source inspection | `MyActivitiesPage.jsx` navigates to `/vehicle-owner/emergency-assistance?tab=tracking&requestId=...`; terminal requests excluded from active tracking | Phase 05.6 |
+| VO-28 | Backend review moderation policy | Deferred to a later phase | Moderation status display only in frontend | Phase 06 |
+| VO-29 | Spare part shop review eligibility | Deferred to a later phase | Requires completed order/purchase workflow | Phase 06+ |
+| VO-30 | Emergency request timeline consistency | Verified by source inspection | `EMERGENCY_REQUEST_FLOW` aligned across `EmergencyAssistancePage.jsx` and `MyActivitiesPage.jsx` | Phase 05.6 |
+| VO-31 | Composite review eligibility & uniqueness | Passed automated testing | Composite `(activity_type, activity_id)` check in `hasReviewForActivity` + unit test; backend enforcement pending | Phase 06 |
+| VO-32 | Terminal request cancellation prevention | Passed automated testing | `Completed`, `Cancelled`, `Rejected` blocked in UI and `VehicleOwnerContext.jsx` + unit test | Phase 05.6 |
+| VO-33 | Activity inquiry navigation | Verified by source inspection | `BookingDetailsModal.jsx` navigates to `/vehicle-owner/messages-support?bookingId=...` | Phase 05.6 |
+| VO-34 | Persistent activity records | Deferred to a later phase | Frontend session state only | Phase 06 / 17 |
+| VO-35 | My Activities browser test | Pending manual verification | Live browser execution pending | Manual QA |
+| VO-36 | Cross-role inquiry status mapping | Partially resolved | Compatibility mapping documented in `VEHICLE_OWNER_BACKEND_INTEGRATION_REQUIREMENTS.md`; backend adapter pending | Phase 06 / 09 |
+| VO-37 | Phone validation standardisation | Passed automated testing | Shared `SL_PHONE_REGEX` in `vehicleOwnerValidation.js` used across auth, profile, booking, emergency + unit test | Phase 05.6 |
+| VO-38 | Notification destination routing | Verified by source inspection | `DEMO_NOTIFICATIONS` targets specific tab/record links; `VehicleOwnerLayout.jsx` marks read, navigates, and closes on `Escape` | Phase 05.6 |
+| VO-39 | Cross-page inquiry actions | Verified by source inspection | Prepopulates provider, part/booking/request, and vehicle without auto-submitting; warns on missing IDs | Phase 05.6 |
+| VO-40 | Attachment lifecycle | Verified by source inspection | `NewInquiryModal.jsx` & `NewSupportTicketModal.jsx` validate JPG/PNG/WEBP/PDF ≤ 2 MB, store metadata only, no `localStorage` or external upload | Phase 05.6 |
+| VO-41 | Genuine authenticated password change | Deferred to a later phase | Frontend validation implemented; Firebase reauthentication update pending | Phase 06 |
+| VO-42 | Persistent profile and preferences | Deferred to a later phase | Temporary session preview only | Phase 06 |
+| VO-43 | Actual inquiries and support tickets | Deferred to a later phase | Demonstration session state only | Phase 06 / 18 |
+| VO-44 | Actual notification delivery | Deferred to a later phase | Real notification generation pending | Phase 18 |
+| VO-45 | Messages & Profile browser test | Pending manual verification | Live browser execution pending | Manual QA |
+
+## 4. Pending Manual Browser Verification Checklist
+
+1. Sign in as an email-verified Vehicle Owner and verify all 9 sidebar routes load inside `VehicleOwnerLayout` without console errors across 1440px, 1024px, 768px, and 390px viewports.
+2. Add, edit, set default, and remove a vehicle with a local image preview; confirm Dashboard KPI and preview sync.
+3. Verify AI Diagnosis date-range filters and microphone permission denial/tab-switch stream cleanup.
+4. Verify Spare Parts Finder compatibility filter and non-equivalent price comparison notice.
+5. Create a demonstration booking and emergency request; verify Dashboard counts, My Activities tabs, rescheduling, cancellation, and composite review eligibility.
+6. Test cross-page `Send Inquiry` links, support ticket creation, FAQ accordion, profile avatar preview, and secure logout state reset.

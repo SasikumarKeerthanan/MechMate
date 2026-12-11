@@ -120,7 +120,7 @@ export default function SparePartDetailsModal({
                 navigate(`/vehicle-owner/messages-support?partId=${encodeURIComponent(part.id)}`);
               }}
             >
-              Send Inquiry (Phase 05.5)
+              Send Inquiry
             </button>
             <button
               type="button"

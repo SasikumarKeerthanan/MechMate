@@ -848,3 +848,17 @@
   color: #059669;
   font-weight: 800;
 }
+
+/* ── Split Inbox / Detail Grid (Phase 05.5) ─────────────────────────────── */
+.vo-split-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .vo-split-grid {
+    grid-template-columns: 1fr;
+  }
+}

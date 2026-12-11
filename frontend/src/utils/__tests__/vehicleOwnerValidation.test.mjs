@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  isDemoModeEnabled,
+  isValidSriLankanPhone,
+  isBookingCancellable,
+  isBookingReschedulable,
+  isEmergencyRequestCancellable,
+  hasReviewForActivity,
+  isActivityEligibleForReview,
+  isWithinDateRange,
+  computePartCompatibility,
+  evaluatePriceComparisonEligibility,
+  resolveVehiclesAfterRemoval,
+} from '../vehicleOwnerValidation.js';
+
+test('Demo Mode Guard: requires both DEV environment and explicit VITE_ENABLE_VO_DEMO=true', () => {
+  assert.equal(isDemoModeEnabled(true, 'true'), true);
+  assert.equal(isDemoModeEnabled(true, 'false'), false);
+  assert.equal(isDemoModeEnabled(true, undefined), false);
+  assert.equal(isDemoModeEnabled(false, 'true'), false);
+  assert.equal(isDemoModeEnabled(false, 'false'), false);
+});
+
+test('VO-37: Sri Lankan phone validation enforces consistent Phase 03 regex', () => {
+  assert.equal(isValidSriLankanPhone('0771234567'), true);
+  assert.equal(isValidSriLankanPhone('+94771234567'), true);
+  assert.equal(isValidSriLankanPhone('011 254 7711'), true);
+  assert.equal(isValidSriLankanPhone('0012345678'), false);
+  assert.equal(isValidSriLankanPhone('07712345'), false);
+  assert.equal(isValidSriLankanPhone('abc'), false);
+});
+
+test('VO-10: Price comparison rejects category-only matches and requires equivalent part specs', () => {
+  const sameCategoryDifferentParts = [
+    { id: '1', category: 'Brakes', brand: 'Denso', part_number: 'DEN-104', price: 12000 },
+    { id: '2', category: 'Brakes', brand: 'Bosch', part_number: 'BOS-999', price: 9500 },
+  ];
+  const nonEq = evaluatePriceComparisonEligibility(sameCategoryDifferentParts);
+  assert.equal(nonEq.comparable, false);
+  assert.equal(nonEq.lowestPrice, null);
+
+  const samePartNumber = [
+    { id: '1', category: 'Brakes', brand: 'Denso', part_number: 'DEN-104', price: 12000 },
+    { id: '2', category: 'Brakes', brand: 'Denso', part_number: 'den 104', price: 11200 },
+  ];
+  const eq = evaluatePriceComparisonEligibility(samePartNumber);
+  assert.equal(eq.comparable, true);
+  assert.equal(eq.lowestPrice, 11200);
+});
+
+test('VO-12: Compatibility filtering distinguishes compatible, universal, unconfirmed, and incompatible', () => {
+  const vehicle = { vehicle_type: 'Car', brand: 'Toyota', model: 'Corolla Axio' };
+  assert.equal(
+    computePartCompatibility({ universal_fit: true }, vehicle).status,
+    'universal'
+  );
+  assert.equal(
+    computePartCompatibility({ compatible_vehicle_types: ['Car'], compatible_makes: ['Toyota'], compatible_models: ['Corolla Axio'] }, vehicle).status,
+    'compatible'
+  );
+  assert.equal(
+    computePartCompatibility({ compatible_makes: ['Honda'] }, vehicle).status,
+    'incompatible'
+  );
+  assert.equal(
+    computePartCompatibility({}, vehicle).status,
+    'unconfirmed'
+  );
+  assert.equal(
+    computePartCompatibility({ universal_fit: false }, null).status,
+    'unconfirmed'
+  );
+});
+
+test('VO-08 / Default vehicle: removing default vehicle promotes first remaining vehicle', () => {
+  const list = [
+    { id: 'v1', is_default: true },
+    { id: 'v2', is_default: false },
+  ];
+  const afterRemove = resolveVehiclesAfterRemoval(list, 'v1');
+  assert.equal(afterRemove.length, 1);
+  assert.equal(afterRemove[0].id, 'v2');
+  assert.equal(afterRemove[0].is_default, true);
+  assert.deepEqual(resolveVehiclesAfterRemoval([{ id: 'v1', is_default: true }], 'v1'), []);
+});
+
+test('VO-23 & VO-32: Booking and emergency request cancellation block terminal states', () => {
+  assert.equal(isBookingCancellable('Pending'), true);
+  assert.equal(isBookingCancellable('Confirmed'), true);
+  assert.equal(isBookingCancellable('In Progress'), false);
+  assert.equal(isBookingCancellable('Completed'), false);
+  assert.equal(isBookingCancellable('Cancelled'), false);
+  assert.equal(isBookingCancellable('Rejected'), false);
+  assert.equal(isBookingReschedulable('Pending'), true);
+  assert.equal(isBookingReschedulable('Completed'), false);
+
+  assert.equal(isEmergencyRequestCancellable('Pending'), true);
+  assert.equal(isEmergencyRequestCancellable('Mechanic En Route'), true);
+  assert.equal(isEmergencyRequestCancellable('Completed'), false);
+  assert.equal(isEmergencyRequestCancellable('Cancelled'), false);
+  assert.equal(isEmergencyRequestCancellable('Rejected'), false);
+});
+
+test('VO-31: Composite review uniqueness distinguishes activity_type + activity_id', () => {
+  const existingReviews = [
+    { id: 'r1', activity_type: 'service_booking', activity_id: 'shared-100' },
+  ];
+  assert.equal(hasReviewForActivity(existingReviews, 'service_booking', 'shared-100'), true);
+  assert.equal(hasReviewForActivity(existingReviews, 'mechanic_request', 'shared-100'), false);
+
+  assert.equal(
+    isActivityEligibleForReview(
+      { id: 'shared-100', activity_type: 'mechanic_request', mechanic_id: 'm1', status: 'Completed' },
+      existingReviews
+    ),
+    true
+  );
+  assert.equal(
+    isActivityEligibleForReview(
+      { id: 'shared-200', activity_type: 'service_booking', status: 'Cancelled' },
+      existingReviews
+    ),
+    false
+  );
+});
+
+test('VO-13: Date range filter handles inclusive bounds and invalid dates safely', () => {
+  assert.equal(isWithinDateRange('2026-12-10', '2026-12-01', '2026-12-10'), true);
+  assert.equal(isWithinDateRange('2026-12-11', '2026-12-01', '2026-12-10'), false);
+  assert.equal(isWithinDateRange('', '2026-12-01', '2026-12-10'), false);
+  assert.equal(isWithinDateRange('invalid', '2026-12-01', '2026-12-10'), false);
+});

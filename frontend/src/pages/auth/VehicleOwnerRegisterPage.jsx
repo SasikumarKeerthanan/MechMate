@@ -3,9 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import PasswordInput from '../../components/auth/PasswordInput';
+import { SL_PHONE_REGEX } from '../../utils/vehicleOwnerValidation';
 import './Auth.css';
-
-const SL_PHONE_REGEX = /^(?:\+94|0)[1-9][0-9]{8}$/;
 
 export default function VehicleOwnerRegisterPage() {
   useDocumentTitle('MechMate | Vehicle Owner Registration');

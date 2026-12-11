@@ -31,7 +31,8 @@ import SparePartsFinderPage         from './pages/vehicle-owner/SparePartsFinder
 import FindServiceProvidersPage     from './pages/vehicle-owner/FindServiceProvidersPage';
 import EmergencyAssistancePage      from './pages/vehicle-owner/EmergencyAssistancePage';
 import MyActivitiesPage             from './pages/vehicle-owner/MyActivitiesPage';
-import VehicleOwnerPlaceholderPage  from './pages/vehicle-owner/VehicleOwnerPlaceholderPage';
+import MessagesSupportPage          from './pages/vehicle-owner/MessagesSupportPage';
+import ProfileSettingsPage          from './pages/vehicle-owner/ProfileSettingsPage';
 
 // ── Admin pages ───────────────────────────────────────────────────────────
 import DashboardPage     from './pages/admin/DashboardPage';
@@ -111,26 +112,8 @@ export default function App() {
               <Route path="/vehicle-owner/service-providers"    element={<FindServiceProvidersPage />} />
               <Route path="/vehicle-owner/emergency-assistance" element={<EmergencyAssistancePage />} />
               <Route path="/vehicle-owner/activities"           element={<MyActivitiesPage />} />
-              <Route
-                path="/vehicle-owner/messages-support"
-                element={
-                  <VehicleOwnerPlaceholderPage
-                    title="Messages & Support"
-                    description="View provider inquiries, replies, and platform support."
-                    targetPhase="Phase 05.5"
-                  />
-                }
-              />
-              <Route
-                path="/vehicle-owner/profile-settings"
-                element={
-                  <VehicleOwnerPlaceholderPage
-                    title="My Profile & Settings"
-                    description="Manage your Vehicle Owner profile details and account preferences."
-                    targetPhase="Phase 05.5"
-                  />
-                }
-              />
+              <Route path="/vehicle-owner/messages-support"     element={<MessagesSupportPage />} />
+              <Route path="/vehicle-owner/profile-settings"     element={<ProfileSettingsPage />} />
             </Route>
             <Route path="/vehicle-owner/status" element={<Navigate to="/vehicle-owner/dashboard" replace />} />
             <Route path="/vehicle-owner"        element={<Navigate to="/vehicle-owner/dashboard" replace />} />
