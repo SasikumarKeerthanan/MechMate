@@ -15,10 +15,46 @@ class ShopOwnerController extends Controller
 
     private function resolveShopId(Request $request): string
     {
-        return (string) ($request->input('shop_id')
+        $authUser = $request->attributes->get('auth_user');
+        $requestedId = $request->input('shop_id')
             ?? $request->query('shop_id')
-            ?? $request->header('X-Shop-Id')
-            ?? '201');
+            ?? $request->header('X-Shop-Id');
+
+        if ($authUser && ($authUser['role'] ?? '') === 'Shop Owner') {
+            $ownerShopId = (string) ($authUser['provider_id'] ?? $authUser['id'] ?? '');
+            if ($requestedId && (string) $requestedId !== $ownerShopId) {
+                abort(403, 'You are not authorized to access another shop profile.');
+            }
+            return $ownerShopId !== '' ? $ownerShopId : '201';
+        }
+
+        return (string) ($requestedId ?? '201');
+    }
+
+    private function assertPartOwnership(Request $request, string $partId): void
+    {
+        $authUser = $request->attributes->get('auth_user');
+        if ($authUser && ($authUser['role'] ?? '') === 'Shop Owner') {
+            $shopId = $this->resolveShopId($request);
+            $parts = $this->shopOwnerService->getSpareParts($shopId);
+            $ownsPart = collect($parts)->contains(fn ($p) => (string) ($p['id'] ?? '') === $partId);
+            if (!$ownsPart) {
+                abort(403, 'You are not authorized to access or modify this spare part.');
+            }
+        }
+    }
+
+    private function assertInquiryOwnership(Request $request, string $inquiryId): void
+    {
+        $authUser = $request->attributes->get('auth_user');
+        if ($authUser && ($authUser['role'] ?? '') === 'Shop Owner') {
+            $shopId = $this->resolveShopId($request);
+            $inquiries = $this->shopOwnerService->getInquiries($shopId);
+            $ownsInquiry = collect($inquiries)->contains(fn ($inq) => (string) ($inq['id'] ?? '') === $inquiryId);
+            if (!$ownsInquiry) {
+                abort(403, 'You are not authorized to access or reply to this inquiry.');
+            }
+        }
     }
 
     // ── GET /api/shop/profile ─────────────────────────────────────────────
@@ -104,6 +140,8 @@ class ShopOwnerController extends Controller
     // ── PUT /api/shop/parts/{id} ──────────────────────────────────────────
     public function updatePart(Request $request, string $id): JsonResponse
     {
+        $this->assertPartOwnership($request, $id);
+
         $request->validate([
             'name'           => 'sometimes|string|max:255',
             'category'       => 'sometimes|string|max:100',
@@ -131,8 +169,9 @@ class ShopOwnerController extends Controller
     }
 
     // ── DELETE /api/shop/parts/{id} ───────────────────────────────────────
-    public function destroyPart(string $id): JsonResponse
+    public function destroyPart(Request $request, string $id): JsonResponse
     {
+        $this->assertPartOwnership($request, $id);
         $deleted = $this->shopOwnerService->deleteSparePart($id);
 
         if (!$deleted) {
@@ -149,8 +188,9 @@ class ShopOwnerController extends Controller
     }
 
     // ── GET /api/shop/parts/{id}/history ──────────────────────────────────
-    public function partHistory(string $id): JsonResponse
+    public function partHistory(Request $request, string $id): JsonResponse
     {
+        $this->assertPartOwnership($request, $id);
         $stockHistory = $this->shopOwnerService->getStockHistory($id);
         $priceHistory = $this->shopOwnerService->getPriceHistory($id);
 
@@ -178,6 +218,8 @@ class ShopOwnerController extends Controller
     // ── POST /api/shop/inquiries/{id}/reply ───────────────────────────────
     public function replyInquiry(Request $request, string $id): JsonResponse
     {
+        $this->assertInquiryOwnership($request, $id);
+
         $request->validate([
             'response' => 'required|string|max:2000',
         ]);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { authApi } from '../../api/services';
 import './Auth.css';
 
@@ -20,6 +20,16 @@ const EyeOffIcon = () => (
 
 export default function ForgotPassword() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const portalParam = searchParams.get('portal');
+  const backToLoginPath =
+    location.pathname.startsWith('/vehicle-owner') || portalParam === 'vehicle-owner'
+      ? '/vehicle-owner/login'
+      : location.pathname.startsWith('/provider') || portalParam === 'provider'
+        ? '/provider/login'
+        : '/admin/login';
 
   // Wizard Step: 1 = Email, 2 = Verify Code, 3 = New Password
   const [step, setStep] = useState(1);
@@ -37,9 +47,6 @@ export default function ForgotPassword() {
   // Status & Feedback
   const [status, setStatus] = useState('idle'); // idle | loading | success | error
   const [errorMessage, setErrorMessage] = useState('');
-  const [debugCode, setDebugCode] = useState('');
-  const [role, setRole] = useState('');
-  const [copiedCode, setCopiedCode] = useState(false);
 
   // Timer (15 minutes = 900 seconds)
   const [timeLeft, setTimeLeft] = useState(900);
@@ -47,15 +54,6 @@ export default function ForgotPassword() {
 
   // Refs for 6-digit OTP input boxes
   const otpInputRefs = useRef([]);
-
-  // Mock accounts for 5 roles to assist reviewers/testers
-  const mockRoles = [
-    { label: 'Admin', email: 'admin@mechmate.lk', role: 'Administrator' },
-    { label: 'Vehicle Owner', email: 'owner@mechmate.lk', role: 'Vehicle Owner' },
-    { label: 'Shop Owner', email: 'shop@mechmate.lk', role: 'Shop Owner' },
-    { label: 'Service Centre', email: 'service@mechmate.lk', role: 'Service Centre Owner' },
-    { label: 'Mechanic', email: 'mechanic@mechmate.lk', role: 'Mechanic' },
-  ];
 
   // Set document title
   useEffect(() => {
@@ -120,17 +118,9 @@ export default function ForgotPassword() {
     setErrorMessage('');
 
     try {
-      const response = await authApi.forgotPassword(email);
-      const data = response.data;
+      await authApi.forgotPassword(email);
       setStatus('success');
-      setDebugCode(data.debug_code || '');
-      setRole(data.role || '');
       setTimeLeft(900); // 15-minute expiry timer
-
-      // Pre-fill OTP if debug code is available for swift testing
-      if (data.debug_code && data.debug_code.length === 6) {
-        setOtp(data.debug_code.split(''));
-      }
 
       // Transition to Step 2
       setTimeout(() => {
@@ -223,13 +213,8 @@ export default function ForgotPassword() {
     setStatus('loading');
     setErrorMessage('');
     try {
-      const response = await authApi.forgotPassword(email);
-      const data = response.data;
-      setDebugCode(data.debug_code || '');
+      await authApi.forgotPassword(email);
       setTimeLeft(900);
-      if (data.debug_code && data.debug_code.length === 6) {
-        setOtp(data.debug_code.split(''));
-      }
       setStatus('idle');
     } catch (err) {
       setStatus('error');
@@ -273,14 +258,6 @@ export default function ForgotPassword() {
       } else {
         setErrorMessage('Unable to reset password. The code may be expired or invalid.');
       }
-    }
-  };
-
-  const copyDebugCode = () => {
-    if (debugCode) {
-      navigator.clipboard.writeText(debugCode);
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
     }
   };
 
@@ -334,24 +311,23 @@ export default function ForgotPassword() {
           </div>
         )}
 
-        {/* Development Debug Code Banner */}
-        {debugCode && step >= 1 && (
-          <div className="dev-code-banner">
-            <div className="dev-code-info">
-              <span className="dev-code-label">
-                Development OTP {role && `• ${role}`}
-              </span>
-              <span className="dev-code-val">{debugCode}</span>
-            </div>
-            <button
-              type="button"
-              className="dev-code-copy-btn"
-              onClick={copyDebugCode}
-            >
-              {copiedCode ? 'Copied!' : 'Copy Code'}
-            </button>
-          </div>
-        )}
+        {/* Phase 04 Notice */}
+        <div
+          style={{
+            background: '#fffbeb',
+            border: '1px solid #fde68a',
+            color: '#92400e',
+            borderRadius: '10px',
+            padding: '10px 12px',
+            fontSize: '0.8rem',
+            lineHeight: 1.45,
+            marginBottom: '14px',
+            textAlign: 'left',
+          }}
+          role="note"
+        >
+          <strong>Unavailable in Phase 03:</strong> Automated password recovery email delivery is not yet enabled. Genuine Firebase password recovery will be implemented in Phase 04.
+        </div>
 
         {/* ── STEP 1: Email Form ── */}
         {step === 1 && (
@@ -385,24 +361,7 @@ export default function ForgotPassword() {
               )}
             </button>
 
-            {/* Quick Test Accounts for all 5 roles */}
-            <div className="role-pills-section">
-              <span className="role-pills-label">Quick-fill test accounts by role:</span>
-              <div className="role-pills-grid">
-                {mockRoles.map((item) => (
-                  <button
-                    key={item.email}
-                    type="button"
-                    className="role-pill-btn"
-                    onClick={() => setEmail(item.email)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <Link to="/admin/login" className="auth-back-link">
+            <Link to={backToLoginPath} className="auth-back-link">
               ← Back to Login
             </Link>
           </form>
@@ -588,7 +547,7 @@ export default function ForgotPassword() {
               )}
             </button>
 
-            <Link to="/admin/login" className="auth-back-link">
+            <Link to={backToLoginPath} className="auth-back-link">
               ← Back to Login
             </Link>
           </form>
@@ -607,7 +566,7 @@ export default function ForgotPassword() {
             <button
               type="button"
               className="modal-btn"
-              onClick={() => navigate('/admin/login')}
+              onClick={() => navigate(backToLoginPath)}
             >
               Back to Login
             </button>

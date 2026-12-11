@@ -1,8 +1,12 @@
 import api from './axios';
 
-// ── Auth / Password Reset ─────────────────────────────────────────────────────
+// ── Auth / Registration / Password Reset ──────────────────────────────────────
 export const authApi = {
+  login: (payload) => api.post('/auth/login', payload),
   adminLogin: (credentials) => api.post('/auth/admin/login', credentials),
+  registerVehicleOwner: (payload) => api.post('/auth/register/vehicle-owner', payload),
+  registerProvider: (payload) => api.post('/auth/register/provider', payload),
+  me: () => api.get('/auth/me'),
   forgotPassword: (emailOrData) => {
     const payload = typeof emailOrData === 'string' ? { email: emailOrData } : emailOrData;
     return api.post('/auth/forgot-password', payload);

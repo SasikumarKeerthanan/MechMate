@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { garageApi } from '../../api/services';
 import './GarageLayout.css';
 
@@ -26,6 +27,7 @@ export default function GarageLayout({ children }) {
   const [garageProfile, setGarageProfile] = useState(null);
   const [stats, setStats] = useState(null);
   const [showNotifications, setShowNotifications] = useState(false);
+  const { logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -52,9 +54,8 @@ export default function GarageLayout({ children }) {
   }, [location.pathname]);
 
   const handleLogout = () => {
-    localStorage.removeItem('mechmate_token');
-    localStorage.removeItem('mechmate_role');
-    navigate('/admin/login');
+    logout();
+    navigate('/provider/login');
   };
 
   const pendingInquiriesCount = stats?.pending_inquiries || 0;

@@ -70,6 +70,32 @@ class MockAdminAuthService implements AdminAuthServiceInterface
         ];
     }
 
+    public function loginWithFirebaseToken(string $idToken, string $portal = 'any'): array
+    {
+        throw ValidationException::withMessages([
+            'token' => ['Firebase token authentication is not supported in MockAdminAuthService.'],
+        ]);
+    }
+
+    public function registerVehicleOwner(string $idToken, array $data): array
+    {
+        throw ValidationException::withMessages([
+            'token' => ['Firebase registration is not supported in MockAdminAuthService.'],
+        ]);
+    }
+
+    public function registerProvider(string $idToken, array $data): array
+    {
+        throw ValidationException::withMessages([
+            'token' => ['Firebase registration is not supported in MockAdminAuthService.'],
+        ]);
+    }
+
+    public function resolveSessionFromToken(string $token): ?array
+    {
+        return null;
+    }
+
     /**
      * Initiate the forgot-password flow:
      * - Validates user existence (throws NotFoundHttpException if not found)

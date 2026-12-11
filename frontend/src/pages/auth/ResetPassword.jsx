@@ -22,6 +22,20 @@ export default function ResetPassword() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
+  const portalParam = searchParams.get('portal');
+  const backToLoginPath =
+    portalParam === 'vehicle-owner'
+      ? '/vehicle-owner/login'
+      : portalParam === 'provider'
+        ? '/provider/login'
+        : '/admin/login';
+  const forgotPath =
+    portalParam === 'vehicle-owner'
+      ? '/vehicle-owner/forgot-password'
+      : portalParam === 'provider'
+        ? '/provider/forgot-password'
+        : '/forgot-password';
+
   // Query parameter extraction
   const initialEmail = searchParams.get('email') || '';
   const initialCode = searchParams.get('code') || searchParams.get('token') || '';
@@ -161,7 +175,7 @@ export default function ResetPassword() {
               {isTokenExpired && (
                 <div style={{ marginTop: '6px' }}>
                   <Link
-                    to="/forgot-password"
+                    to={forgotPath}
                     style={{ color: '#b91c1c', fontWeight: '700', textDecoration: 'underline', fontSize: '0.8rem' }}
                   >
                     Request a new 6-digit code →
@@ -314,10 +328,10 @@ export default function ResetPassword() {
           </button>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '6px' }}>
-            <Link to="/forgot-password" className="auth-back-link">
+            <Link to={forgotPath} className="auth-back-link">
               ← Request New Code
             </Link>
-            <Link to="/admin/login" className="auth-back-link">
+            <Link to={backToLoginPath} className="auth-back-link">
               Back to Login
             </Link>
           </div>
@@ -336,7 +350,7 @@ export default function ResetPassword() {
             <button
               type="button"
               className="modal-btn"
-              onClick={() => navigate('/admin/login')}
+              onClick={() => navigate(backToLoginPath)}
             >
               Go to Login
             </button>

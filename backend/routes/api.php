@@ -27,17 +27,20 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-// ── Auth / Password Reset (public) ────────────────────────────────────────────
+// ── Auth / Registration / Password Reset ──────────────────────────────────────
 Route::prefix('auth')->group(function () {
-    Route::post('/admin/login',     [AuthController::class, 'adminLogin']);
-    Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
-    Route::post('/verify-code',     [AuthController::class, 'verifyResetCode']);
-    Route::post('/reset-password',  [AuthController::class, 'resetPassword']);
+    Route::post('/login',                  [AuthController::class, 'login']);
+    Route::post('/admin/login',            [AuthController::class, 'adminLogin']);
+    Route::post('/register/vehicle-owner', [AuthController::class, 'registerVehicleOwner']);
+    Route::post('/register/provider',      [AuthController::class, 'registerProvider']);
+    Route::get('/me',                      [AuthController::class, 'me'])->middleware('firebase.auth');
+    Route::post('/forgot-password',        [AuthController::class, 'forgotPassword']);
+    Route::post('/verify-code',            [AuthController::class, 'verifyResetCode']);
+    Route::post('/reset-password',         [AuthController::class, 'resetPassword']);
 });
 
 // ── Admin routes ──────────────────────────────────────────────────────────────
-// TODO: Add ->middleware('auth:sanctum') when token auth is implemented
-Route::prefix('admin')->group(function () {
+Route::prefix('admin')->middleware(['firebase.auth', 'role:Administrator'])->group(function () {
 
     // Dashboard
     Route::get('/dashboard-stats', [DashboardController::class, 'stats']);
@@ -97,7 +100,7 @@ Route::prefix('admin')->group(function () {
 });
 
 // ── Spare Part Shop Owner routes ──────────────────────────────────────────────
-Route::prefix('shop')->group(function () {
+Route::prefix('shop')->middleware(['firebase.auth', 'role:Shop Owner,Administrator'])->group(function () {
     // Profile
     Route::get('/profile',  [ShopOwnerController::class, 'getProfile']);
     Route::put('/profile',  [ShopOwnerController::class, 'updateProfile']);
@@ -121,7 +124,7 @@ Route::prefix('shop')->group(function () {
 });
 
 // ── Service Centre / Garage Owner routes ──────────────────────────────────────
-Route::prefix('garage')->group(function () {
+Route::prefix('garage')->middleware(['firebase.auth', 'role:Service Centre Owner,Administrator'])->group(function () {
     // Profile
     Route::get('/profile', [ServiceCentreController::class, 'getProfile']);
     Route::put('/profile', [ServiceCentreController::class, 'updateProfile']);

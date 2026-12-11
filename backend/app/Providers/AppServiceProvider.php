@@ -12,6 +12,7 @@ use App\Services\Contracts\ReviewServiceInterface;
 use App\Services\Contracts\ServiceCentreServiceInterface;
 use App\Services\Contracts\ShopOwnerServiceInterface;
 use App\Services\Contracts\UserServiceInterface;
+use App\Services\Firebase\FirebaseAuthService;
 use App\Services\Firebase\FirebaseCategoryService;
 use App\Services\Firebase\FirebaseDiagnosisService;
 use App\Services\Firebase\FirebaseMonitoringService;
@@ -49,7 +50,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(AdminAuthServiceInterface::class,       MockAdminAuthService::class);
+        $this->app->bind(AdminAuthServiceInterface::class,       FirebaseAuthService::class);
         $this->app->bind(UserServiceInterface::class,            FirebaseUserService::class);
         $this->app->bind(ProviderServiceInterface::class,        FirebaseProviderService::class);
         $this->app->bind(CategoryServiceInterface::class,        FirebaseCategoryService::class);

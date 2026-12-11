@@ -15,10 +15,46 @@ class ServiceCentreController extends Controller
 
     private function resolveGarageId(Request $request): string
     {
-        return (string) ($request->input('garage_id')
+        $authUser = $request->attributes->get('auth_user');
+        $requestedId = $request->input('garage_id')
             ?? $request->query('garage_id')
-            ?? $request->header('X-Garage-Id')
-            ?? '301');
+            ?? $request->header('X-Garage-Id');
+
+        if ($authUser && ($authUser['role'] ?? '') === 'Service Centre Owner') {
+            $ownerGarageId = (string) ($authUser['provider_id'] ?? $authUser['id'] ?? '');
+            if ($requestedId && (string) $requestedId !== $ownerGarageId) {
+                abort(403, 'You are not authorized to access another service centre profile.');
+            }
+            return $ownerGarageId !== '' ? $ownerGarageId : '301';
+        }
+
+        return (string) ($requestedId ?? '301');
+    }
+
+    private function assertServiceOwnership(Request $request, string $serviceId): void
+    {
+        $authUser = $request->attributes->get('auth_user');
+        if ($authUser && ($authUser['role'] ?? '') === 'Service Centre Owner') {
+            $garageId = $this->resolveGarageId($request);
+            $services = $this->serviceCentreService->getServices($garageId);
+            $ownsService = collect($services)->contains(fn ($s) => (string) ($s['id'] ?? '') === $serviceId);
+            if (!$ownsService) {
+                abort(403, 'You are not authorized to access or modify this service package.');
+            }
+        }
+    }
+
+    private function assertInquiryOwnership(Request $request, string $inquiryId): void
+    {
+        $authUser = $request->attributes->get('auth_user');
+        if ($authUser && ($authUser['role'] ?? '') === 'Service Centre Owner') {
+            $garageId = $this->resolveGarageId($request);
+            $inquiries = $this->serviceCentreService->getInquiries($garageId);
+            $ownsInquiry = collect($inquiries)->contains(fn ($inq) => (string) ($inq['id'] ?? '') === $inquiryId);
+            if (!$ownsInquiry) {
+                abort(403, 'You are not authorized to access or reply to this inquiry.');
+            }
+        }
     }
 
     // ── GET /api/garage/profile ───────────────────────────────────────────
@@ -129,6 +165,8 @@ class ServiceCentreController extends Controller
     // ── PUT /api/garage/services/{id} ─────────────────────────────────────
     public function updateService(Request $request, string $id): JsonResponse
     {
+        $this->assertServiceOwnership($request, $id);
+
         $request->validate([
             'name'                    => 'sometimes|string|max:255',
             'category'                => 'sometimes|string|max:100',
@@ -156,8 +194,9 @@ class ServiceCentreController extends Controller
     }
 
     // ── DELETE /api/garage/services/{id} ──────────────────────────────────
-    public function destroyService(string $id): JsonResponse
+    public function destroyService(Request $request, string $id): JsonResponse
     {
+        $this->assertServiceOwnership($request, $id);
         $deleted = $this->serviceCentreService->deleteService($id);
 
         if (!$deleted) {
@@ -189,6 +228,8 @@ class ServiceCentreController extends Controller
     // ── POST /api/garage/inquiries/{id}/reply ─────────────────────────────
     public function replyInquiry(Request $request, string $id): JsonResponse
     {
+        $this->assertInquiryOwnership($request, $id);
+
         $request->validate([
             'reply' => 'required_without:response|string|max:2000',
             'response' => 'sometimes|string|max:2000',

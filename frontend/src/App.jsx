@@ -7,12 +7,17 @@ import ShopLayout   from './layouts/ShopLayout/ShopLayout';
 import GarageLayout from './layouts/GarageLayout/GarageLayout';
 
 // ── Auth / Public pages ───────────────────────────────────────────────────
-import LandingPage           from './pages/public/LandingPage';
-import LegalPlaceholderPage  from './pages/public/LegalPlaceholderPage';
-import AdminLoginPage        from './pages/auth/AdminLoginPage';
-import ForgotPasswordPage    from './pages/auth/ForgotPasswordPage';
-import ResetPasswordPage     from './pages/auth/ResetPasswordPage';
-import PortalAuthPlaceholder from './pages/auth/PortalAuthPlaceholder';
+import LandingPage              from './pages/public/LandingPage';
+import LegalPlaceholderPage     from './pages/public/LegalPlaceholderPage';
+import AdminLoginPage           from './pages/auth/AdminLoginPage';
+import VehicleOwnerLoginPage    from './pages/auth/VehicleOwnerLoginPage';
+import VehicleOwnerRegisterPage from './pages/auth/VehicleOwnerRegisterPage';
+import ProviderLoginPage        from './pages/auth/ProviderLoginPage';
+import ProviderRoleSelectPage   from './pages/auth/ProviderRoleSelectPage';
+import ProviderRegisterPage     from './pages/auth/ProviderRegisterPage';
+import PortalStatusPage         from './pages/auth/PortalStatusPage';
+import ForgotPasswordPage       from './pages/auth/ForgotPasswordPage';
+import ResetPasswordPage        from './pages/auth/ResetPasswordPage';
 
 // ── Admin pages ───────────────────────────────────────────────────────────
 import DashboardPage     from './pages/admin/DashboardPage';
@@ -65,13 +70,22 @@ export default function App() {
           <Route path="/privacy-policy"       element={<LegalPlaceholderPage type="privacy" />} />
           <Route path="/terms-and-conditions" element={<LegalPlaceholderPage type="terms" />} />
 
-          {/* ── Vehicle Owner & Provider auth portal placeholders (Phase 03) ── */}
-          <Route path="/vehicle-owner/login"           element={<PortalAuthPlaceholder portalKey="vehicle-owner-login" />} />
-          <Route path="/vehicle-owner/register"        element={<PortalAuthPlaceholder portalKey="vehicle-owner-register" />} />
-          <Route path="/vehicle-owner/forgot-password" element={<PortalAuthPlaceholder portalKey="vehicle-owner-forgot" />} />
-          <Route path="/provider/login"                element={<PortalAuthPlaceholder portalKey="provider-login" />} />
-          <Route path="/provider/register"             element={<PortalAuthPlaceholder portalKey="provider-register" />} />
-          <Route path="/provider/forgot-password"      element={<PortalAuthPlaceholder portalKey="provider-forgot" />} />
+          {/* ── Vehicle Owner & Provider auth portal routes ── */}
+          <Route path="/vehicle-owner/login"           element={<VehicleOwnerLoginPage />} />
+          <Route path="/vehicle-owner/register"        element={<VehicleOwnerRegisterPage />} />
+          <Route path="/vehicle-owner/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/provider/login"                element={<ProviderLoginPage />} />
+          <Route path="/provider/register"             element={<ProviderRoleSelectPage />} />
+          <Route path="/provider/register/:roleType"   element={<ProviderRegisterPage />} />
+          <Route path="/provider/forgot-password"      element={<ForgotPasswordPage />} />
+
+          {/* ── Protected status routes for upcoming Phase 04 dashboards ── */}
+          <Route element={<ProtectedRoute allowedRoles={['Vehicle Owner']} loginPath="/vehicle-owner/login" />}>
+            <Route path="/vehicle-owner/status" element={<PortalStatusPage />} />
+          </Route>
+          <Route element={<ProtectedRoute allowedRoles={['Mechanic', 'Shop Owner', 'Service Centre Owner']} loginPath="/provider/login" />}>
+            <Route path="/provider/status" element={<PortalStatusPage />} />
+          </Route>
 
           {/* ── Public auth routes ── */}
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -90,22 +104,26 @@ export default function App() {
             <Route path="/admin/reports"        element={<AdminPage><ReportsPage       /></AdminPage>} />
           </Route>
 
-          {/* ── Spare Part Shop Owner routes ── */}
-          <Route path="/shop/dashboard" element={<ShopPage><ShopDashboard /></ShopPage>} />
-          <Route path="/shop/profile"   element={<ShopPage><ShopProfile   /></ShopPage>} />
-          <Route path="/shop/inventory" element={<ShopPage><ShopInventory /></ShopPage>} />
-          <Route path="/shop/inquiries" element={<ShopPage><ShopInquiries /></ShopPage>} />
-          <Route path="/shop/reviews"   element={<ShopPage><ShopReviews   /></ShopPage>} />
-          <Route path="/shop"           element={<Navigate to="/shop/dashboard" replace />} />
+          {/* ── Protected Spare Part Shop Owner routes ── */}
+          <Route element={<ProtectedRoute allowedRoles={['Shop Owner', 'Administrator']} loginPath="/provider/login" requireApprovedProvider />}>
+            <Route path="/shop/dashboard" element={<ShopPage><ShopDashboard /></ShopPage>} />
+            <Route path="/shop/profile"   element={<ShopPage><ShopProfile   /></ShopPage>} />
+            <Route path="/shop/inventory" element={<ShopPage><ShopInventory /></ShopPage>} />
+            <Route path="/shop/inquiries" element={<ShopPage><ShopInquiries /></ShopPage>} />
+            <Route path="/shop/reviews"   element={<ShopPage><ShopReviews   /></ShopPage>} />
+            <Route path="/shop"           element={<Navigate to="/shop/dashboard" replace />} />
+          </Route>
 
-          {/* ── Service Centre / Garage Owner routes ── */}
-          <Route path="/garage/dashboard" element={<GaragePage><GarageDashboard   /></GaragePage>} />
-          <Route path="/garage/profile"   element={<GaragePage><GarageProfile     /></GaragePage>} />
-          <Route path="/garage/vehicles"  element={<GaragePage><SupportedVehicles /></GaragePage>} />
-          <Route path="/garage/services"  element={<GaragePage><ServicesCatalog   /></GaragePage>} />
-          <Route path="/garage/inquiries" element={<GaragePage><GarageInquiries   /></GaragePage>} />
-          <Route path="/garage/reviews"   element={<GaragePage><GarageReviews     /></GaragePage>} />
-          <Route path="/garage"           element={<Navigate to="/garage/dashboard" replace />} />
+          {/* ── Protected Service Centre / Garage Owner routes ── */}
+          <Route element={<ProtectedRoute allowedRoles={['Service Centre Owner', 'Administrator']} loginPath="/provider/login" requireApprovedProvider />}>
+            <Route path="/garage/dashboard" element={<GaragePage><GarageDashboard   /></GaragePage>} />
+            <Route path="/garage/profile"   element={<GaragePage><GarageProfile     /></GaragePage>} />
+            <Route path="/garage/vehicles"  element={<GaragePage><SupportedVehicles /></GaragePage>} />
+            <Route path="/garage/services"  element={<GaragePage><ServicesCatalog   /></GaragePage>} />
+            <Route path="/garage/inquiries" element={<GaragePage><GarageInquiries   /></GaragePage>} />
+            <Route path="/garage/reviews"   element={<GaragePage><GarageReviews     /></GaragePage>} />
+            <Route path="/garage"           element={<Navigate to="/garage/dashboard" replace />} />
+          </Route>
 
 
           {/* ── Fallback ── */}

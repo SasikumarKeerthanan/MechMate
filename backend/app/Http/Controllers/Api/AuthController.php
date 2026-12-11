@@ -7,6 +7,7 @@ use App\Services\Contracts\AdminAuthServiceInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class AuthController extends Controller
@@ -18,6 +19,40 @@ class AuthController extends Controller
     // ── POST /api/auth/admin/login ────────────────────────────────────────
     public function adminLogin(Request $request): JsonResponse
     {
+        if ($request->filled('idToken')) {
+            $request->validate([
+                'idToken' => 'required|string',
+            ]);
+
+            try {
+                $result = $this->authService->loginWithFirebaseToken(
+                    $request->string('idToken')->toString(),
+                    'admin',
+                );
+
+                return response()->json([
+                    'status'  => 'success',
+                    'success' => true,
+                    'token'   => $result['token'],
+                    'admin'   => $result['user'],
+                    'user'    => $result['user'],
+                ]);
+            } catch (HttpException $e) {
+                return response()->json([
+                    'status'  => 'error',
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], $e->getStatusCode());
+            } catch (ValidationException $e) {
+                return response()->json([
+                    'status'  => 'error',
+                    'success' => false,
+                    'message' => 'Invalid credentials.',
+                    'errors'  => $e->errors(),
+                ], 401);
+            }
+        }
+
         $request->validate([
             'email'    => 'required|email',
             'password' => 'required|string|min:6',
@@ -34,7 +69,14 @@ class AuthController extends Controller
                 'success' => true,
                 'token'   => $result['token'],
                 'admin'   => $result['admin'],
+                'user'    => $result['admin'],
             ]);
+        } catch (HttpException $e) {
+            return response()->json([
+                'status'  => 'error',
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->getStatusCode());
         } catch (ValidationException $e) {
             return response()->json([
                 'status'  => 'error',
@@ -45,130 +87,187 @@ class AuthController extends Controller
         }
     }
 
-    // ── POST /api/auth/forgot-password ────────────────────────────────────
-    public function forgotPassword(Request $request): JsonResponse
+    // ── POST /api/auth/login ──────────────────────────────────────────────
+    public function login(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'idToken' => 'required|string',
+            'portal'  => 'nullable|string|in:admin,vehicle_owner,provider,any',
+        ]);
+
         try {
-            $validated = $request->validate([
-                'email' => 'required|email',
+            $result = $this->authService->loginWithFirebaseToken(
+                $validated['idToken'],
+                $validated['portal'] ?? 'any',
+            );
+
+            return response()->json([
+                'status'      => 'success',
+                'success'     => true,
+                'token'       => $result['token'],
+                'user'        => $result['user'],
+                'redirect_to' => $result['redirect_to'] ?? '/',
             ]);
+        } catch (HttpException $e) {
+            return response()->json([
+                'status'  => 'error',
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->getStatusCode());
         } catch (ValidationException $e) {
             return response()->json([
                 'status'  => 'error',
-                'message' => 'A valid email address is required.',
+                'success' => false,
+                'message' => 'Authentication failed.',
+                'errors'  => $e->errors(),
+            ], 401);
+        }
+    }
+
+    // ── POST /api/auth/register/vehicle-owner ─────────────────────────────
+    public function registerVehicleOwner(Request $request): JsonResponse
+    {
+        $normalizedPhone = preg_replace('/[\s\-()]+/', '', (string) $request->input('phone', ''));
+        $request->merge(['phone' => $normalizedPhone]);
+
+        try {
+            $validated = $request->validate([
+                'idToken'        => 'required|string',
+                'name'           => 'required|string|max:120',
+                'phone'          => ['required', 'string', 'regex:/^(?:\+94|0)[1-9][0-9]{8}$/'],
+                'city'           => 'required|string|max:100',
+                'accepted_terms' => 'required|accepted',
+            ], [
+                'phone.regex'             => 'Please enter a valid Sri Lankan phone number (e.g. 0771234567 or +94771234567).',
+                'accepted_terms.accepted' => 'You must acknowledge the Terms and Conditions and Privacy Policy notice.',
+            ]);
+
+            $result = $this->authService->registerVehicleOwner($validated['idToken'], $validated);
+
+            return response()->json([
+                'status'  => 'success',
+                'success' => true,
+                'message' => 'Vehicle Owner account registered successfully.',
+                'token'   => $result['token'],
+                'user'    => $result['user'],
+            ], 201);
+        } catch (HttpException $e) {
+            return response()->json([
+                'status'  => 'error',
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->getStatusCode());
+        } catch (ValidationException $e) {
+            return response()->json([
+                'status'  => 'error',
+                'success' => false,
+                'message' => $e->validator->errors()->first() ?: 'Validation failed.',
                 'errors'  => $e->errors(),
             ], 422);
         }
+    }
+
+    // ── POST /api/auth/register/provider ──────────────────────────────────
+    public function registerProvider(Request $request): JsonResponse
+    {
+        $normalizedPhone = preg_replace('/[\s\-()]+/', '', (string) $request->input('phone', ''));
+        $request->merge(['phone' => $normalizedPhone]);
 
         try {
-            $result = $this->authService->forgotPassword($validated['email']);
+            $validated = $request->validate([
+                'idToken'        => 'required|string',
+                'provider_type'  => 'required|string|in:shop,garage,mechanic',
+                'owner_name'     => 'required|string|max:120',
+                'business_name'  => 'required_if:provider_type,shop,garage|nullable|string|max:160',
+                'phone'          => ['required', 'string', 'regex:/^(?:\+94|0)[1-9][0-9]{8}$/'],
+                'city'           => 'required|string|max:100',
+                'address'        => 'required|string|max:500',
+                'accepted_terms' => 'required|accepted',
+            ], [
+                'phone.regex'               => 'Please enter a valid Sri Lankan phone number (e.g. 0771234567 or +94771234567).',
+                'business_name.required_if' => 'Business name is required for Spare Part Shop and Service Centre registrations.',
+                'accepted_terms.accepted'   => 'You must acknowledge the Terms and Conditions and Privacy Policy notice.',
+            ]);
+
+            $result = $this->authService->registerProvider($validated['idToken'], $validated);
 
             return response()->json([
-                'status'     => 'success',
-                'success'    => true,
-                'message'    => $result['message'],
-                'debug_code' => $result['debug_code'],
-                'role'       => $result['role'] ?? 'User',
-            ], 200);
-        } catch (NotFoundHttpException $e) {
+                'status'          => 'success',
+                'success'         => true,
+                'approval_status' => $result['status'],
+                'message'         => $result['message'],
+                'user'            => $result['user'],
+            ], 201);
+        } catch (HttpException $e) {
             return response()->json([
                 'status'  => 'error',
-                'message' => 'No account found with this email address.',
-            ], 404);
-        } catch (\Exception $e) {
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->getStatusCode());
+        } catch (ValidationException $e) {
             return response()->json([
                 'status'  => 'error',
-                'message' => 'Unable to process your request at this time.',
-                'detail'  => $e->getMessage(),
-            ], 400);
+                'success' => false,
+                'message' => $e->validator->errors()->first() ?: 'Validation failed.',
+                'errors'  => $e->errors(),
+            ], 422);
         }
+    }
+
+    // ── GET /api/auth/me ──────────────────────────────────────────────────
+    public function me(Request $request): JsonResponse
+    {
+        return response()->json([
+            'status'  => 'success',
+            'success' => true,
+            'user'    => $request->attributes->get('auth_user'),
+        ]);
+    }
+
+    // ── POST /api/auth/forgot-password ────────────────────────────────────
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $request->validate([
+            'email' => 'required|email',
+        ]);
+
+        return response()->json([
+            'status'  => 'unavailable',
+            'success' => false,
+            'message' => 'Password recovery email delivery is not yet available. Genuine Firebase password recovery will be implemented in Phase 04.',
+        ], 501);
     }
 
     // ── POST /api/auth/verify-code ────────────────────────────────────────
     public function verifyResetCode(Request $request): JsonResponse
     {
-        try {
-            $validated = $request->validate([
-                'email' => 'required|email',
-                'code'  => 'required|string|size:6',
-            ]);
-        } catch (ValidationException $e) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Please provide a valid email and 6-digit verification code.',
-                'errors'  => $e->errors(),
-            ], 422);
-        }
-
-        $isValid = $this->authService->verifyResetCode($validated['email'], $validated['code']);
-
-        if (!$isValid) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'The verification code is invalid or has expired. Please check your code or request a new one.',
-            ], 422);
-        }
+        $request->validate([
+            'email' => 'required|email',
+            'code'  => 'required|string|size:6',
+        ]);
 
         return response()->json([
-            'status'  => 'success',
-            'success' => true,
-            'message' => 'Verification code verified successfully.',
-        ], 200);
+            'status'  => 'unavailable',
+            'success' => false,
+            'message' => 'Password recovery verification is not yet available. Genuine password recovery will be implemented in Phase 04.',
+        ], 501);
     }
 
     // ── POST /api/auth/reset-password ─────────────────────────────────────
     public function resetPassword(Request $request): JsonResponse
     {
-        try {
-            $validated = $request->validate([
-                'email'                 => 'required|email',
-                'code'                  => 'nullable|string',
-                'token'                 => 'nullable|string',
-                'password'              => 'required|string|min:8|confirmed',
-                'password_confirmation' => 'required|string|min:8',
-            ]);
-        } catch (ValidationException $e) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => $e->validator->errors()->first() ?: 'Validation failed.',
-                'errors'  => $e->errors(),
-            ], 422);
-        }
+        $request->validate([
+            'email'                 => 'required|email',
+            'code'                  => 'nullable|string',
+            'token'                 => 'nullable|string',
+            'password'              => 'required|string|min:8|confirmed',
+            'password_confirmation' => 'required|string|min:8',
+        ]);
 
-        $code = $validated['code'] ?? ($validated['token'] ?? null);
-
-        if (empty($code)) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'The verification code is required to reset your password.',
-            ], 400);
-        }
-
-        try {
-            $message = $this->authService->resetPassword([
-                'email'                 => $validated['email'],
-                'code'                  => $code,
-                'password'              => $validated['password'],
-                'password_confirmation' => $validated['password_confirmation'],
-            ]);
-
-            return response()->json([
-                'status'  => 'success',
-                'success' => true,
-                'message' => $message,
-            ], 200);
-        } catch (ValidationException $e) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => $e->validator->errors()->first() ?: 'The verification code is invalid or expired.',
-                'errors'  => $e->errors(),
-            ], 422);
-        } catch (\Exception $e) {
-            return response()->json([
-                'status'  => 'error',
-                'message' => 'Unable to reset password at this time.',
-                'detail'  => $e->getMessage(),
-            ], 400);
-        }
+        return response()->json([
+            'status'  => 'unavailable',
+            'success' => false,
+            'message' => 'Password reset is not yet available. Genuine Firebase password recovery will be implemented in Phase 04.',
+        ], 501);
     }
 }
