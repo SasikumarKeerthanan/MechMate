@@ -9,8 +9,11 @@ export default function ProviderLoginPage() {
 
   const handleAuthenticate = async ({ email, password }) => {
     const result = await loginWithPortal({ email, password, portal: 'provider' });
+    if (result?.redirect_to) {
+      navigate(result.redirect_to, { replace: true });
+      return;
+    }
     const role = result?.user?.role;
-
     if (role === 'Shop Owner') {
       navigate('/shop/dashboard', { replace: true });
     } else if (role === 'Service Centre Owner') {

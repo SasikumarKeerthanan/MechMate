@@ -74,7 +74,7 @@ export default function VehicleOwnerRegisterPage() {
         password: form.password,
         accepted_terms: form.acceptedTerms,
       });
-      navigate('/vehicle-owner/status', { replace: true });
+      navigate('/verify-email', { replace: true });
     } catch (err) {
       setStatus('error');
       setError(

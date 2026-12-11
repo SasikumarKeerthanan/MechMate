@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\Admin\ReportController;
 use App\Http\Controllers\Api\Admin\ReviewController;
 use App\Http\Controllers\Api\Admin\UserController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ProviderOnboardingController;
 use App\Http\Controllers\Api\ServiceCentre\ServiceCentreController;
 use App\Http\Controllers\Api\ShopOwner\ShopOwnerController;
 use Illuminate\Support\Facades\Route;
@@ -27,16 +28,26 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-// ── Auth / Registration / Password Reset ──────────────────────────────────────
+// ── Auth / Registration / Email Verification / Password Reset ─────────────────
 Route::prefix('auth')->group(function () {
-    Route::post('/login',                  [AuthController::class, 'login']);
-    Route::post('/admin/login',            [AuthController::class, 'adminLogin']);
-    Route::post('/register/vehicle-owner', [AuthController::class, 'registerVehicleOwner']);
-    Route::post('/register/provider',      [AuthController::class, 'registerProvider']);
-    Route::get('/me',                      [AuthController::class, 'me'])->middleware('firebase.auth');
-    Route::post('/forgot-password',        [AuthController::class, 'forgotPassword']);
-    Route::post('/verify-code',            [AuthController::class, 'verifyResetCode']);
-    Route::post('/reset-password',         [AuthController::class, 'resetPassword']);
+    Route::post('/login',                    [AuthController::class, 'login']);
+    Route::post('/admin/login',              [AuthController::class, 'adminLogin']);
+    Route::post('/register/vehicle-owner',   [AuthController::class, 'registerVehicleOwner']);
+    Route::post('/register/provider',        [AuthController::class, 'registerProvider']);
+    Route::get('/me',                        [AuthController::class, 'me'])->middleware('firebase.auth');
+    Route::get('/email/status',              [AuthController::class, 'emailStatus'])->middleware('firebase.auth');
+    Route::post('/email/sync-verification',  [AuthController::class, 'syncEmailVerification'])->middleware('firebase.auth');
+    Route::post('/forgot-password',          [AuthController::class, 'forgotPassword']);
+    Route::post('/verify-code',              [AuthController::class, 'verifyResetCode']);
+    Route::post('/reset-password',           [AuthController::class, 'resetPassword']);
+});
+
+// ── Provider Onboarding & Verification Documents (authenticated, pre-approval) ─
+Route::prefix('provider/onboarding')->middleware('firebase.auth')->group(function () {
+    Route::get('/',                   [ProviderOnboardingController::class, 'show']);
+    Route::post('/documents',         [ProviderOnboardingController::class, 'uploadDocument']);
+    Route::get('/documents/{docId}',  [ProviderOnboardingController::class, 'downloadOwnDocument']);
+    Route::post('/resubmit',          [ProviderOnboardingController::class, 'resubmit']);
 });
 
 // ── Admin routes ──────────────────────────────────────────────────────────────
@@ -61,6 +72,8 @@ Route::prefix('admin')->middleware(['firebase.auth', 'role:Administrator'])->gro
     Route::get('/providers/{id}',                      [ProviderController::class, 'show']);
     Route::post('/providers/{id}/approve',             [ProviderController::class, 'approve']);
     Route::post('/providers/{id}/reject',              [ProviderController::class, 'reject']);
+    Route::post('/providers/{id}/request-info',        [ProviderController::class, 'requestInfo']);
+    Route::get('/providers/{id}/documents/{docId}',    [ProviderController::class, 'downloadDocument']);
     Route::put('/providers/{id}/status',               [ProviderController::class, 'updateStatus']);
 
     // Categories (Spare Parts & Garage Services)

@@ -96,6 +96,13 @@ class MockAdminAuthService implements AdminAuthServiceInterface
         return null;
     }
 
+    public function syncEmailVerification(string $idToken): array
+    {
+        throw ValidationException::withMessages([
+            'token' => ['Email verification sync is not supported in MockAdminAuthService.'],
+        ]);
+    }
+
     /**
      * Initiate the forgot-password flow:
      * - Validates user existence (throws NotFoundHttpException if not found)

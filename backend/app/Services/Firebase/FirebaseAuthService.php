@@ -172,16 +172,19 @@ class FirebaseAuthService implements AdminAuthServiceInterface
 
         if ($userDoc) {
             $role = $this->normalizeRole($userDoc['role'] ?? null);
+            $emailVerified = (bool) $claims['email_verified'];
             return [
-                'id'              => (string) ($userDoc['id'] ?? $userDoc['doc_id']),
-                'firebase_uid'    => $uid,
-                'name'            => (string) ($userDoc['name'] ?? $claims['name'] ?: $email),
-                'email'           => $email,
-                'role'            => $role,
-                'status'          => strtolower((string) ($userDoc['status'] ?? 'active')),
-                'approval_status' => strtolower((string) ($userDoc['approval_status'] ?? $userDoc['status'] ?? 'active')),
-                'provider_id'     => $providerDoc ? (string) ($providerDoc['id'] ?? $providerDoc['doc_id']) : ($userDoc['provider_id'] ?? null),
-                'provider_type'   => $providerDoc['type'] ?? null,
+                'id'                        => (string) ($userDoc['id'] ?? $userDoc['doc_id']),
+                'firebase_uid'              => $uid,
+                'name'                      => (string) ($userDoc['name'] ?? $claims['name'] ?: $email),
+                'email'                     => $email,
+                'role'                      => $role,
+                'status'                    => strtolower((string) ($userDoc['status'] ?? 'active')),
+                'approval_status'           => strtolower((string) ($userDoc['approval_status'] ?? $userDoc['status'] ?? 'active')),
+                'email_verified'            => $emailVerified,
+                'email_verification_status' => $emailVerified ? 'verified' : 'pending',
+                'provider_id'               => $providerDoc ? (string) ($providerDoc['id'] ?? $providerDoc['doc_id']) : ($userDoc['provider_id'] ?? null),
+                'provider_type'             => $providerDoc['type'] ?? null,
             ];
         }
 
@@ -190,17 +193,21 @@ class FirebaseAuthService implements AdminAuthServiceInterface
             $role = $this->normalizeRole(null, $providerType);
             $status = strtolower((string) ($providerDoc['status'] ?? 'pending'));
             $approvalStatus = strtolower((string) ($providerDoc['approval_status'] ?? $status));
+            $emailVerified = (bool) $claims['email_verified'];
             return [
-                'id'              => (string) ($providerDoc['id'] ?? $providerDoc['doc_id']),
-                'firebase_uid'    => $uid,
-                'name'            => (string) ($providerDoc['owner_name'] ?? $providerDoc['business_name'] ?? $email),
-                'business_name'   => (string) ($providerDoc['business_name'] ?? ''),
-                'email'           => $email,
-                'role'            => $role,
-                'status'          => $status,
-                'approval_status' => $approvalStatus,
-                'provider_id'     => (string) ($providerDoc['id'] ?? $providerDoc['doc_id']),
-                'provider_type'   => $providerType,
+                'id'                        => (string) ($providerDoc['id'] ?? $providerDoc['doc_id']),
+                'firebase_uid'              => $uid,
+                'name'                      => (string) ($providerDoc['owner_name'] ?? $providerDoc['business_name'] ?? $email),
+                'business_name'             => (string) ($providerDoc['business_name'] ?? ''),
+                'email'                     => $email,
+                'role'                      => $role,
+                'status'                    => $status,
+                'approval_status'           => $approvalStatus,
+                'email_verified'            => $emailVerified,
+                'email_verification_status' => $emailVerified ? 'verified' : 'pending',
+                'rejection_reason'          => $providerDoc['rejection_reason'] ?? null,
+                'provider_id'               => (string) ($providerDoc['id'] ?? $providerDoc['doc_id']),
+                'provider_type'             => $providerType,
             ];
         }
 
@@ -219,16 +226,19 @@ class FirebaseAuthService implements AdminAuthServiceInterface
 
         // Allow Firebase custom claim Administrator only when explicitly provisioned via Admin SDK
         if ($claims['claim_role'] && $this->normalizeRole($claims['claim_role']) === 'Administrator') {
+            $emailVerified = (bool) $claims['email_verified'];
             return [
-                'id'              => $uid,
-                'firebase_uid'    => $uid,
-                'name'            => $claims['name'] ?: 'MechMate Administrator',
-                'email'           => $email,
-                'role'            => 'Administrator',
-                'status'          => 'active',
-                'approval_status' => 'active',
-                'provider_id'     => null,
-                'provider_type'   => null,
+                'id'                        => $uid,
+                'firebase_uid'              => $uid,
+                'name'                      => $claims['name'] ?: 'MechMate Administrator',
+                'email'                     => $email,
+                'role'                      => 'Administrator',
+                'status'                    => 'active',
+                'approval_status'           => 'active',
+                'email_verified'            => $emailVerified,
+                'email_verification_status' => $emailVerified ? 'verified' : 'pending',
+                'provider_id'               => null,
+                'provider_type'             => null,
             ];
         }
 
@@ -281,13 +291,9 @@ class FirebaseAuthService implements AdminAuthServiceInterface
             throw new HttpException(404, 'No MechMate account profile found for this Firebase identity.');
         }
 
-        // Account status checks
+        // Account status checks (suspended/blocked are completely denied; rejected providers get restricted onboarding access)
         if (in_array($user['status'], ['suspended', 'inactive', 'deactivated', 'blocked'], true)) {
             throw new HttpException(403, 'Your account has been deactivated or suspended. Please contact an administrator.');
-        }
-
-        if ($user['status'] === 'rejected' || $user['approval_status'] === 'rejected') {
-            throw new HttpException(403, 'Your provider application was rejected. Please contact support for details.');
         }
 
         // Portal-specific role enforcement
@@ -309,7 +315,22 @@ class FirebaseAuthService implements AdminAuthServiceInterface
             }
         }
 
-        $redirectTo = match ($user['role']) {
+        $redirectTo = $this->computeRedirectTarget($user, $isApprovedProvider);
+
+        return [
+            'token'       => $idToken,
+            'user'        => $user,
+            'redirect_to' => $redirectTo,
+        ];
+    }
+
+    private function computeRedirectTarget(array $user, bool $isApprovedProvider): string
+    {
+        if (!($user['email_verified'] ?? false)) {
+            return '/verify-email';
+        }
+
+        return match ($user['role']) {
             'Administrator'        => '/admin/dashboard',
             'Shop Owner'           => $isApprovedProvider ? '/shop/dashboard' : '/provider/status',
             'Service Centre Owner' => $isApprovedProvider ? '/garage/dashboard' : '/provider/status',
@@ -317,11 +338,65 @@ class FirebaseAuthService implements AdminAuthServiceInterface
             'Vehicle Owner'        => '/vehicle-owner/status',
             default                => '/',
         };
+    }
+
+    /**
+     * Synchronise trusted email_verified status from Firebase ID token claims into Firestore.
+     */
+    public function syncEmailVerification(string $idToken): array
+    {
+        $claims = $this->verifyTokenClaims($idToken);
+        $user = $this->resolveUserFromClaims($claims);
+
+        if (!$user) {
+            throw new HttpException(404, 'No MechMate account profile found for this Firebase identity.');
+        }
+
+        $emailVerified = (bool) $claims['email_verified'];
+
+        if ($emailVerified && $this->db) {
+            $verifiedAt = now()->toIso8601String();
+            $syncPayload = [
+                'email_verified'            => true,
+                'email_verification_status' => 'verified',
+                'email_verified_at'         => $verifiedAt,
+            ];
+
+            $uid = $claims['uid'];
+            $userDoc = $this->findDocByUid('users', $uid);
+            if ($userDoc) {
+                $this->db->collection('users')->document($userDoc['doc_id'])->set($syncPayload, ['merge' => true]);
+            }
+
+            $providerDoc = $this->findDocByUid('providers', $uid);
+            if ($providerDoc) {
+                $docId = (string) $providerDoc['doc_id'];
+                $type = strtolower((string) ($providerDoc['type'] ?? 'shop'));
+
+                $this->db->runTransaction(function (Transaction $transaction) use ($docId, $type, $syncPayload) {
+                    $transaction->set($this->db->collection('providers')->document($docId), $syncPayload, ['merge' => true]);
+                    if ($type === 'shop') {
+                        $shopRef = $this->db->collection('shops')->document($docId);
+                        if ($shopRef->snapshot()->exists()) {
+                            $transaction->set($shopRef, $syncPayload, ['merge' => true]);
+                        }
+                    } elseif (in_array($type, ['garage', 'service_centre', 'service_center'], true)) {
+                        $centreRef = $this->db->collection('service_centres')->document($docId);
+                        if ($centreRef->snapshot()->exists()) {
+                            $transaction->set($centreRef, $syncPayload, ['merge' => true]);
+                        }
+                    }
+                });
+            }
+        }
+
+        $isApprovedProvider = in_array($user['status'], ['approved', 'active'], true)
+            && in_array($user['approval_status'], ['approved', 'active'], true);
 
         return [
-            'token'       => $idToken,
-            'user'        => $user,
-            'redirect_to' => $redirectTo,
+            'user'           => $user,
+            'email_verified' => $emailVerified,
+            'redirect_to'    => $this->computeRedirectTarget($user, $isApprovedProvider),
         ];
     }
 
@@ -579,10 +654,7 @@ class FirebaseAuthService implements AdminAuthServiceInterface
             if (!$user) {
                 return null;
             }
-            if (in_array($user['status'], ['suspended', 'inactive', 'deactivated', 'blocked', 'rejected'], true)) {
-                return null;
-            }
-            if ($user['approval_status'] === 'rejected') {
+            if (in_array($user['status'], ['suspended', 'inactive', 'deactivated', 'blocked'], true)) {
                 return null;
             }
             return $user;

@@ -427,4 +427,29 @@ class MockProviderService implements ProviderServiceInterface
             'by_type' => $byType,
         ];
     }
+
+    public function requestProviderInfo(string $id, string $feedback): ?array
+    {
+        return null;
+    }
+
+    public function getRequiredDocumentsForType(string $type): array
+    {
+        return [];
+    }
+
+    public function attachProviderDocument(string $id, string $docType, array $documentMeta): ?array
+    {
+        return null;
+    }
+
+    public function getProviderDocument(string $id, string $docId): ?array
+    {
+        return null;
+    }
+
+    public function resubmitProviderApplication(string $id, array $updates = []): ?array
+    {
+        return null;
+    }
 }

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect } fr
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   onIdTokenChanged,
   signOut,
 } from 'firebase/auth';
@@ -21,7 +22,7 @@ function readStoredUser() {
   }
 }
 
-function getFirebaseErrorMessage(err) {
+export function getFirebaseErrorMessage(err) {
   const code = err?.code || '';
   switch (code) {
     case 'auth/invalid-credential':
@@ -35,7 +36,11 @@ function getFirebaseErrorMessage(err) {
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
     case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a moment and try again.';
+      return 'Too many requests. Please wait a few moments before trying again.';
+    case 'auth/expired-action-code':
+      return 'This action link has expired. Please request a new one.';
+    case 'auth/invalid-action-code':
+      return 'This action link is invalid or has already been used.';
     default:
       return err?.response?.data?.message || err?.message || 'Authentication failed. Please try again.';
   }
@@ -47,8 +52,6 @@ async function createOrReconcileFirebaseUser(email, password) {
     const credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
     return credential.user;
   } catch (err) {
-    // Safe retry reconciliation: if a previous attempt created the Firebase Auth user
-    // but timed out before Firestore completed, sign in with the exact credentials to retry.
     if (err?.code === 'auth/email-already-in-use') {
       const retryCredential = await signInWithEmailAndPassword(auth, normalizedEmail, password);
       return retryCredential.user;
@@ -119,7 +122,7 @@ export function AuthProvider({ children }) {
     async ({ email, password, portal = 'any' }) => {
       try {
         const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-        const idToken = await credential.user.getIdToken();
+        const idToken = await credential.user.getIdToken(true);
 
         const response =
           portal === 'admin'
@@ -160,10 +163,25 @@ export function AuthProvider({ children }) {
           city,
           accepted_terms,
         });
-        persistSession(data.token || idToken, data.user);
-        return data;
+
+        let verificationRequested = false;
+        try {
+          await sendEmailVerification(firebaseUser, {
+            url: `${window.location.origin}/auth/action`,
+          });
+          verificationRequested = true;
+        } catch {
+          // User can resend from /verify-email
+        }
+
+        persistSession(data.token || idToken, {
+          ...data.user,
+          email_verified: Boolean(firebaseUser.emailVerified),
+          email_verification_status: firebaseUser.emailVerified ? 'verified' : 'pending',
+        });
+
+        return { ...data, verificationRequested };
       } catch (err) {
-        // Do not blindly delete the Firebase Auth user because Firestore may have succeeded before a timeout.
         await signOut(auth).catch(() => {});
         const friendly = new Error(getFirebaseErrorMessage(err));
         friendly.response = err?.response;
@@ -182,19 +200,65 @@ export function AuthProvider({ children }) {
           idToken,
           ...providerData,
         });
-        // Provider accounts start as pending approval — sign out until approved
-        await signOut(auth).catch(() => {});
-        return data;
+
+        let verificationRequested = false;
+        try {
+          await sendEmailVerification(firebaseUser, {
+            url: `${window.location.origin}/auth/action`,
+          });
+          verificationRequested = true;
+        } catch {
+          // Provider can resend from /verify-email
+        }
+
+        // Persist restricted onboarding session so provider can verify email & submit documents
+        persistSession(idToken, {
+          ...data.user,
+          email_verified: Boolean(firebaseUser.emailVerified),
+          email_verification_status: firebaseUser.emailVerified ? 'verified' : 'pending',
+        });
+
+        return { ...data, verificationRequested };
       } catch (err) {
-        // Do not blindly delete the Firebase Auth user because Firestore may have succeeded before a timeout.
         await signOut(auth).catch(() => {});
         const friendly = new Error(getFirebaseErrorMessage(err));
         friendly.response = err?.response;
         throw friendly;
       }
     },
-    [],
+    [persistSession],
   );
+
+  const resendVerificationEmail = useCallback(async () => {
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser) {
+      throw new Error('Please sign in again to request a verification email.');
+    }
+    try {
+      await sendEmailVerification(firebaseUser, {
+        url: `${window.location.origin}/auth/action`,
+      });
+    } catch (err) {
+      throw new Error(getFirebaseErrorMessage(err));
+    }
+  }, []);
+
+  const refreshAndSyncEmailVerification = useCallback(async () => {
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser) {
+      throw new Error('Session expired. Please sign in again to check verification status.');
+    }
+
+    await firebaseUser.reload();
+    const freshToken = await firebaseUser.getIdToken(true);
+    const { data } = await authApi.syncEmailVerification(freshToken);
+
+    if (data?.user) {
+      persistSession(freshToken, data.user);
+    }
+
+    return data;
+  }, [persistSession]);
 
   const logout = useCallback(() => {
     signOut(auth).catch(() => {});
@@ -219,6 +283,8 @@ export function AuthProvider({ children }) {
         loginWithPortal,
         registerVehicleOwner,
         registerProvider,
+        resendVerificationEmail,
+        refreshAndSyncEmailVerification,
         logout,
       }}
     >

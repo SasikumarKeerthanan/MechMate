@@ -33,6 +33,7 @@ class AuthMiddlewareTest extends TestCase
                         'role' => 'Administrator',
                         'status' => 'active',
                         'approval_status' => 'active',
+                        'email_verified' => true,
                     ],
                     'valid-owner-token' => [
                         'id' => 'owner-1',
@@ -41,6 +42,7 @@ class AuthMiddlewareTest extends TestCase
                         'role' => 'Vehicle Owner',
                         'status' => 'active',
                         'approval_status' => 'active',
+                        'email_verified' => true,
                     ],
                     'valid-shop-token' => [
                         'id' => 'shop-201',
@@ -50,6 +52,7 @@ class AuthMiddlewareTest extends TestCase
                         'role' => 'Shop Owner',
                         'status' => 'approved',
                         'approval_status' => 'approved',
+                        'email_verified' => true,
                     ],
                     'pending-shop-token' => [
                         'id' => 'shop-pending',
@@ -59,6 +62,7 @@ class AuthMiddlewareTest extends TestCase
                         'role' => 'Shop Owner',
                         'status' => 'pending',
                         'approval_status' => 'pending',
+                        'email_verified' => true,
                     ],
                     'rejected-shop-token' => [
                         'id' => 'shop-rejected',
@@ -68,6 +72,7 @@ class AuthMiddlewareTest extends TestCase
                         'role' => 'Shop Owner',
                         'status' => 'rejected',
                         'approval_status' => 'rejected',
+                        'email_verified' => true,
                     ],
                     'suspended-shop-token' => [
                         'id' => 'shop-suspended',
@@ -77,6 +82,7 @@ class AuthMiddlewareTest extends TestCase
                         'role' => 'Shop Owner',
                         'status' => 'suspended',
                         'approval_status' => 'approved',
+                        'email_verified' => true,
                     ],
                     'valid-garage-token' => [
                         'id' => 'garage-301',
@@ -86,6 +92,7 @@ class AuthMiddlewareTest extends TestCase
                         'role' => 'Service Centre Owner',
                         'status' => 'approved',
                         'approval_status' => 'approved',
+                        'email_verified' => true,
                     ],
                     default => null,
                 };

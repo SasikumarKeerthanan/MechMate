@@ -40,6 +40,15 @@ class RoleMiddleware
             ], 403);
         }
 
+        if (!($authUser['email_verified'] ?? false)) {
+            return response()->json([
+                'status'  => 'error',
+                'success' => false,
+                'code'    => 'EMAIL_NOT_VERIFIED',
+                'message' => 'Please verify your email address before accessing this resource.',
+            ], 403);
+        }
+
         $status = strtolower((string) ($authUser['status'] ?? ''));
         $approvalStatus = strtolower((string) ($authUser['approval_status'] ?? ''));
 

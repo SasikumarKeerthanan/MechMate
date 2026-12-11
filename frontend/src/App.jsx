@@ -16,6 +16,8 @@ import ProviderLoginPage        from './pages/auth/ProviderLoginPage';
 import ProviderRoleSelectPage   from './pages/auth/ProviderRoleSelectPage';
 import ProviderRegisterPage     from './pages/auth/ProviderRegisterPage';
 import PortalStatusPage         from './pages/auth/PortalStatusPage';
+import VerifyEmailPage          from './pages/auth/VerifyEmailPage';
+import AuthActionPage           from './pages/auth/AuthActionPage';
 import ForgotPasswordPage       from './pages/auth/ForgotPasswordPage';
 import ResetPasswordPage        from './pages/auth/ResetPasswordPage';
 
@@ -78,12 +80,14 @@ export default function App() {
           <Route path="/provider/register"             element={<ProviderRoleSelectPage />} />
           <Route path="/provider/register/:roleType"   element={<ProviderRegisterPage />} />
           <Route path="/provider/forgot-password"      element={<ForgotPasswordPage />} />
+          <Route path="/verify-email"                  element={<VerifyEmailPage />} />
+          <Route path="/auth/action"                   element={<AuthActionPage />} />
 
-          {/* ── Protected status routes for upcoming Phase 04 dashboards ── */}
+          {/* ── Protected status routes for upcoming Phase 04/05 dashboards ── */}
           <Route element={<ProtectedRoute allowedRoles={['Vehicle Owner']} loginPath="/vehicle-owner/login" />}>
             <Route path="/vehicle-owner/status" element={<PortalStatusPage />} />
           </Route>
-          <Route element={<ProtectedRoute allowedRoles={['Mechanic', 'Shop Owner', 'Service Centre Owner']} loginPath="/provider/login" />}>
+          <Route element={<ProtectedRoute allowedRoles={['Mechanic', 'Shop Owner', 'Service Centre Owner']} loginPath="/provider/login" requireVerifiedEmail={false} />}>
             <Route path="/provider/status" element={<PortalStatusPage />} />
           </Route>
 

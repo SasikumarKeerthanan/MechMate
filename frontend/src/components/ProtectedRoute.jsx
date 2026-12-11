@@ -5,12 +5,13 @@ import { useAuth } from '../context/AuthContext';
 const APPROVED_STATUSES = ['approved', 'active'];
 
 /**
- * Protects role-restricted routes and enforces provider approval status on operational dashboards.
+ * Protects role-restricted routes and enforces email verification and provider approval status.
  */
 export default function ProtectedRoute({
   allowedRoles = ['Administrator'],
   loginPath = '/admin/login',
   requireApprovedProvider = false,
+  requireVerifiedEmail = true,
 }) {
   const { isAuthenticated, role, user } = useAuth();
   const location = useLocation();
@@ -21,6 +22,10 @@ export default function ProtectedRoute({
 
   if (allowedRoles.length > 0 && !allowedRoles.includes(role)) {
     return <Navigate to={loginPath} replace />;
+  }
+
+  if (requireVerifiedEmail && !user?.email_verified) {
+    return <Navigate to="/verify-email" replace />;
   }
 
   if (requireApprovedProvider && role !== 'Administrator') {

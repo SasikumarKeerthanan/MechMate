@@ -1,18 +1,32 @@
 import api from './axios';
 
-// ── Auth / Registration / Password Reset ──────────────────────────────────────
+// ── Auth / Registration / Email Verification / Password Reset ─────────────────
 export const authApi = {
   login: (payload) => api.post('/auth/login', payload),
   adminLogin: (credentials) => api.post('/auth/admin/login', credentials),
   registerVehicleOwner: (payload) => api.post('/auth/register/vehicle-owner', payload),
   registerProvider: (payload) => api.post('/auth/register/provider', payload),
   me: () => api.get('/auth/me'),
+  emailStatus: () => api.get('/auth/email/status'),
+  syncEmailVerification: (idToken) => api.post('/auth/email/sync-verification', { idToken }),
   forgotPassword: (emailOrData) => {
     const payload = typeof emailOrData === 'string' ? { email: emailOrData } : emailOrData;
     return api.post('/auth/forgot-password', payload);
   },
   verifyCode: (data) => api.post('/auth/verify-code', data),
   resetPassword: (data) => api.post('/auth/reset-password', data),
+};
+
+// ── Provider Onboarding & Document Verification ───────────────────────────────
+export const providerOnboardingApi = {
+  getStatus: () => api.get('/provider/onboarding'),
+  uploadDocument: (formData) =>
+    api.post('/provider/onboarding/documents', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  downloadDocument: (docId) =>
+    api.get(`/provider/onboarding/documents/${docId}`, { responseType: 'blob' }),
+  resubmit: (data) => api.post('/provider/onboarding/resubmit', data),
 };
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
@@ -38,6 +52,9 @@ export const providersApi = {
   getById: (id) => api.get(`/admin/providers/${id}`),
   approve: (id) => api.post(`/admin/providers/${id}/approve`),
   reject: (id, reason) => api.post(`/admin/providers/${id}/reject`, { reason }),
+  requestInfo: (id, feedback) => api.post(`/admin/providers/${id}/request-info`, { feedback }),
+  downloadDocument: (id, docId) =>
+    api.get(`/admin/providers/${id}/documents/${docId}`, { responseType: 'blob' }),
   updateStatus: (id, status) => api.put(`/admin/providers/${id}/status`, { status }),
   getEmailVerificationStatus: () => api.get('/admin/providers/email-verification-status'),
 };

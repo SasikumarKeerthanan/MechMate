@@ -55,6 +55,14 @@ interface AdminAuthServiceInterface
     public function resolveSessionFromToken(string $token): ?array;
 
     /**
+     * Synchronise trusted email_verified status from Firebase ID token claims into Firestore.
+     *
+     * @param  string $idToken
+     * @return array{user: array, email_verified: bool, redirect_to: string}
+     */
+    public function syncEmailVerification(string $idToken): array;
+
+    /**
      * Initiate the forgot-password flow.
      *
      * @param  string $email

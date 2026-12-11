@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import PasswordInput from '../../components/auth/PasswordInput';
@@ -37,6 +37,7 @@ export default function ProviderRegisterPage() {
 
   useDocumentTitle(config ? `MechMate | ${config.title}` : 'MechMate | Provider Registration');
   const { registerProvider } = useAuth();
+  const navigate = useNavigate();
 
   const [form, setForm] = useState({
     owner_name: '',
@@ -121,12 +122,8 @@ export default function ProviderRegisterPage() {
         password: form.password,
         accepted_terms: form.acceptedTerms,
       };
-      const result = await registerProvider(payload);
-      setStatus('success');
-      setSuccessMessage(
-        result?.message ||
-          'Provider registration submitted successfully. Your account is pending administrator approval.'
-      );
+      await registerProvider(payload);
+      navigate('/verify-email', { replace: true });
     } catch (err) {
       setStatus('error');
       setError(

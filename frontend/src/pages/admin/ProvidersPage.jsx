@@ -250,12 +250,15 @@ export default function ProvidersPage() {
     };
 
     providers.forEach((p) => {
+      const normalizedType = ['garage', 'service_centre', 'service_center'].includes(p.type)
+        ? 'service_center'
+        : p.type;
       if (p.status === 'pending') {
         counts.pending++;
       } else {
-        if (p.type === 'shop') counts.shop++;
-        if (p.type === 'service_center') counts.service_center++;
-        if (p.type === 'mechanic') counts.mechanic++;
+        if (normalizedType === 'shop') counts.shop++;
+        if (normalizedType === 'service_center') counts.service_center++;
+        if (normalizedType === 'mechanic') counts.mechanic++;
       }
     });
 
@@ -265,11 +268,14 @@ export default function ProvidersPage() {
   // Filtered providers based on active tab & search
   const displayedProviders = useMemo(() => {
     return providers.filter((p) => {
+      const normalizedType = ['garage', 'service_centre', 'service_center'].includes(p.type)
+        ? 'service_center'
+        : p.type;
       // Tab filter
       if (activeTab === 'pending') {
         if (p.status !== 'pending') return false;
       } else {
-        if (p.type !== activeTab || p.status === 'pending') return false;
+        if (normalizedType !== activeTab || p.status === 'pending') return false;
       }
 
       // Search filter
@@ -293,26 +299,23 @@ export default function ProvidersPage() {
 
     try {
       const res = await providersApi.approve(id);
+      const updated = res.data?.provider;
       showToast(
-        res.data?.message || `Approved '${business_name}'. Verification email dispatched stub.`,
+        res.data?.message || `Approved '${business_name}'.`,
         'success'
       );
       setProviders((prev) =>
         prev.map((p) =>
           p.id === id
-            ? { ...p, status: 'approved', email_verification_status: 'pending' }
+            ? { ...p, ...(updated || {}), status: 'approved', approval_status: 'approved' }
             : p
         )
       );
-    } catch {
-      setProviders((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? { ...p, status: 'approved', email_verification_status: 'pending' }
-            : p
-        )
+    } catch (err) {
+      showToast(
+        err?.response?.data?.message || `Unable to approve '${business_name}'.`,
+        'danger'
       );
-      showToast(`Provider '${business_name}' approved. Verification code dispatched (stub).`, 'success');
     } finally {
       setApproveModal({ isOpen: false, provider: null });
       if (inspectProvider?.id === id) {
@@ -325,28 +328,40 @@ export default function ProvidersPage() {
   const handleReject = async () => {
     if (!rejectModal.provider) return;
     const { id, business_name } = rejectModal.provider;
-    const reason = rejectModal.reason || 'Verification requirements not satisfied.';
+    const reason = rejectModal.reason.trim();
+    if (reason.length < 5) {
+      showToast('Please enter a meaningful rejection reason (at least 5 characters).', 'danger');
+      return;
+    }
 
     try {
       const res = await providersApi.reject(id, reason);
       showToast(res.data?.message || `Registration for '${business_name}' has been rejected.`, 'danger');
       setProviders((prev) =>
         prev.map((p) =>
-          p.id === id ? { ...p, status: 'rejected', rejection_reason: reason } : p
+          p.id === id ? { ...p, status: 'rejected', approval_status: 'rejected', rejection_reason: reason } : p
         )
       );
-    } catch {
-      setProviders((prev) =>
-        prev.map((p) =>
-          p.id === id ? { ...p, status: 'rejected', rejection_reason: reason } : p
-        )
+    } catch (err) {
+      showToast(
+        err?.response?.data?.message || `Unable to reject '${business_name}'.`,
+        'danger'
       );
-      showToast(`Registration for '${business_name}' has been rejected.`, 'danger');
     } finally {
       setRejectModal({ isOpen: false, provider: null, reason: '' });
       if (inspectProvider?.id === id) {
         setInspectProvider(null);
       }
+    }
+  };
+
+  const handleDownloadDocument = async (providerId, docId) => {
+    try {
+      const res = await providersApi.downloadDocument(providerId, docId);
+      const blobUrl = URL.createObjectURL(res.data);
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    } catch {
+      showToast('Unable to open verification document.', 'danger');
     }
   };
 
@@ -817,9 +832,9 @@ export default function ProvidersPage() {
                 <div className="modal-info-field">
                   <span className="modal-info-label">Email Verification Status</span>
                   <span className="modal-info-value">
-                    {inspectProvider.email_verification_status === 'verified'
-                      ? '✓ Confirmed via 6-digit token'
-                      : '⏳ Pending provider confirmation code'}
+                    {inspectProvider.email_verified || inspectProvider.email_verification_status === 'verified'
+                      ? '✓ Verified via Firebase Authentication'
+                      : '⏳ Pending email verification'}
                   </span>
                 </div>
               </div>
@@ -830,25 +845,38 @@ export default function ProvidersPage() {
                   Submitted Legal & Technical Documents ({inspectProvider.documents?.length ?? 0})
                 </h4>
                 <div className="doc-inspect-list">
-                  {(inspectProvider.documents ?? [
-                    { name: 'Business Registration (BR)', file: 'Registration_Cert.pdf', size: '1.4 MB', verified: true },
-                    { name: 'Tax Clearance Certificate', file: 'TIN_Cert.pdf', size: '890 KB', verified: true },
-                  ]).map((doc, idx) => (
-                    <div key={idx} className="doc-inspect-item">
-                      <div className="doc-inspect-left">
-                        <div className="doc-file-icon">📄</div>
-                        <div className="doc-file-info">
-                          <h4>{doc.name}</h4>
-                          <span className="doc-file-meta">
-                            Filename: <code>{doc.file}</code> • Size: {doc.size}
-                          </span>
-                        </div>
-                      </div>
-                      <span className="doc-verify-badge">
-                        ✓ Format Validated
-                      </span>
+                  {(inspectProvider.documents ?? []).length === 0 ? (
+                    <div style={{ fontSize: '0.85rem', color: '#64748b', padding: '12px', background: '#f8fafc', borderRadius: '8px' }}>
+                      No verification documents submitted yet.
                     </div>
-                  ))}
+                  ) : (
+                    (inspectProvider.documents ?? []).map((doc, idx) => (
+                      <div key={doc.id || idx} className="doc-inspect-item">
+                        <div className="doc-inspect-left">
+                          <div className="doc-file-icon">📄</div>
+                          <div className="doc-file-info">
+                            <h4>{doc.name}</h4>
+                            <span className="doc-file-meta">
+                              Filename: <code>{doc.file}</code> • Size: {doc.size}
+                            </span>
+                          </div>
+                        </div>
+                        {doc.id ? (
+                          <button
+                            type="button"
+                            className="action-btn btn-inspect"
+                            onClick={() => handleDownloadDocument(inspectProvider.id, doc.id)}
+                          >
+                            View Document
+                          </button>
+                        ) : (
+                          <span className="doc-verify-badge">
+                            ✓ Format Validated
+                          </span>
+                        )}
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             </div>

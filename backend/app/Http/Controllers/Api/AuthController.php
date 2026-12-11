@@ -224,6 +224,57 @@ class AuthController extends Controller
         ]);
     }
 
+    // ── GET /api/auth/email/status ────────────────────────────────────────
+    public function emailStatus(Request $request): JsonResponse
+    {
+        $user = $request->attributes->get('auth_user');
+
+        return response()->json([
+            'status'                    => 'success',
+            'success'                   => true,
+            'email'                     => $user['email'] ?? null,
+            'email_verified'            => (bool) ($user['email_verified'] ?? false),
+            'email_verification_status' => $user['email_verification_status'] ?? 'pending',
+        ]);
+    }
+
+    // ── POST /api/auth/email/sync-verification ────────────────────────────
+    public function syncEmailVerification(Request $request): JsonResponse
+    {
+        $token = $request->bearerToken() ?: (string) $request->input('idToken', '');
+        if ($token === '') {
+            return response()->json([
+                'status'  => 'error',
+                'success' => false,
+                'message' => 'Authentication token is required.',
+            ], 401);
+        }
+
+        try {
+            $result = $this->authService->syncEmailVerification($token);
+
+            return response()->json([
+                'status'         => 'success',
+                'success'        => true,
+                'email_verified' => $result['email_verified'],
+                'user'           => $result['user'],
+                'redirect_to'    => $result['redirect_to'],
+            ]);
+        } catch (HttpException $e) {
+            return response()->json([
+                'status'  => 'error',
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], $e->getStatusCode());
+        } catch (ValidationException $e) {
+            return response()->json([
+                'status'  => 'error',
+                'success' => false,
+                'message' => 'Invalid or expired authentication token.',
+            ], 401);
+        }
+    }
+
     // ── POST /api/auth/forgot-password ────────────────────────────────────
     public function forgotPassword(Request $request): JsonResponse
     {

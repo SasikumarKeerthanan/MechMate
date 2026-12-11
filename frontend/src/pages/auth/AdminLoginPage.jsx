@@ -10,8 +10,8 @@ export default function AdminLoginPage() {
   const from = location.state?.from?.pathname ?? '/admin/dashboard';
 
   const handleAuthenticate = async (credentials) => {
-    await login(credentials);
-    navigate(from, { replace: true });
+    const result = await login(credentials);
+    navigate(result?.redirect_to || from, { replace: true });
   };
 
   return (

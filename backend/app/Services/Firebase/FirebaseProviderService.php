@@ -6,9 +6,12 @@ use App\Services\Contracts\ProviderServiceInterface;
 use App\Services\Mock\MockProviderService;
 use Google\Cloud\Firestore\CollectionReference;
 use Google\Cloud\Firestore\FirestoreClient;
-use Kreait\Firebase\Contract\Firestore;
-use Throwable;
+use Google\Cloud\Firestore\Transaction;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Kreait\Firebase\Contract\Firestore;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Throwable;
 
 class FirebaseProviderService implements ProviderServiceInterface
 {
@@ -84,7 +87,14 @@ class FirebaseProviderService implements ProviderServiceInterface
         $data['rejection_reason'] = $data['rejection_reason'] ?? null;
         $data['verification_code_dispatched_at'] = $data['verification_code_dispatched_at'] ?? null;
         $data['created_at'] = $data['created_at'] ?? date('Y-m-d');
-        $data['documents'] = isset($data['documents']) && is_array($data['documents']) ? $data['documents'] : [];
+        $rawDocs = isset($data['documents']) && is_array($data['documents']) ? $data['documents'] : [];
+        $data['documents'] = array_map(function ($doc) {
+            if (!is_array($doc)) {
+                return $doc;
+            }
+            unset($doc['storage_path']);
+            return $doc;
+        }, $rawDocs);
 
         return $data;
     }
@@ -234,10 +244,72 @@ class FirebaseProviderService implements ProviderServiceInterface
     }
 
     /**
-     * Approve provider registration, dispatch stub verification code, and update Firestore.
-     *
-     * @param string $id
-     * @return array|null
+     * Define mandatory and optional verification document requirements per provider category.
+     */
+    public function getRequiredDocumentsForType(string $type): array
+    {
+        $normalized = strtolower(trim($type));
+        return match ($normalized) {
+            'shop', 'spare_parts_shop' => [
+                ['doc_type' => 'business_registration', 'label' => 'Business Registration Certificate (BR)', 'mandatory' => true],
+                ['doc_type' => 'owner_id', 'label' => 'Owner Identity Verification (NIC / Passport)', 'mandatory' => false],
+                ['doc_type' => 'tax_certificate', 'label' => 'Tax / Additional Business Document', 'mandatory' => false],
+            ],
+            'garage', 'service_centre', 'service_center' => [
+                ['doc_type' => 'business_registration', 'label' => 'Business Registration Certificate (BR)', 'mandatory' => true],
+                ['doc_type' => 'owner_id', 'label' => 'Owner Identity Verification (NIC / Passport)', 'mandatory' => false],
+                ['doc_type' => 'safety_certification', 'label' => 'Professional / Safety Certification', 'mandatory' => false],
+            ],
+            'mechanic' => [
+                ['doc_type' => 'identity_verification', 'label' => 'Identity Verification (NIC / Driving Licence)', 'mandatory' => true],
+                ['doc_type' => 'qualification_certificate', 'label' => 'NVQ / Technical Training Certificate', 'mandatory' => false],
+                ['doc_type' => 'experience_evidence', 'label' => 'Experience / Employment Evidence', 'mandatory' => false],
+            ],
+            default => [],
+        };
+    }
+
+    /**
+     * Check whether a provider has submitted all mandatory documents for their category.
+     */
+    private function hasMandatoryDocuments(string $type, array $documents): bool
+    {
+        $required = array_filter($this->getRequiredDocumentsForType($type), fn ($d) => $d['mandatory'] === true);
+        if (empty($required)) {
+            return true;
+        }
+
+        $submittedTypes = [];
+        foreach ($documents as $doc) {
+            if (is_array($doc)) {
+                if (!empty($doc['doc_type'])) {
+                    // For uploaded documents with a storage_path, ensure the private file actually exists
+                    if (!empty($doc['storage_path']) && !Storage::disk('local')->exists((string) $doc['storage_path'])) {
+                        continue;
+                    }
+                    $submittedTypes[] = strtolower((string) $doc['doc_type']);
+                } elseif (!empty($doc['name']) || !empty($doc['file'])) {
+                    // Legacy seeded documents
+                    $submittedTypes[] = 'legacy_verified';
+                }
+            }
+        }
+
+        if (in_array('legacy_verified', $submittedTypes, true)) {
+            return true;
+        }
+
+        foreach ($required as $req) {
+            if (!in_array($req['doc_type'], $submittedTypes, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Approve provider registration after verifying email verification and mandatory documents.
      */
     public function approveProvider(string $id): ?array
     {
@@ -245,51 +317,44 @@ class FirebaseProviderService implements ProviderServiceInterface
             return $this->mockFallback->approveProvider($id);
         }
 
-        try {
-            $docRef = $this->findDocRef($id);
-            if (!$docRef) {
-                return null;
-            }
-
-            $currentData = $docRef->snapshot()->data() ?? [];
-            $dispatchedAt = now()->toIso8601String();
-            $verificationCode = rand(100000, 999999);
-
-            $updatePayload = [
-                'status' => 'approved',
-                'approval_status' => 'approved',
-                'verification_code_dispatched_at' => $dispatchedAt,
-                'rejection_reason' => null,
-            ];
-
-            // If not already verified, ensure email verification remains pending
-            if (empty($currentData['email_verification_status']) || $currentData['email_verification_status'] !== 'verified') {
-                $updatePayload['email_verified'] = false;
-                $updatePayload['email_verification_status'] = 'pending';
-            }
-
-            $docRef->set($updatePayload, ['merge' => true]);
-
-            $businessName = $currentData['business_name'] ?? 'Provider ' . $id;
-            $type = (string) ($currentData['type'] ?? 'shop');
-            $this->syncProviderTargetCollection($id, $type, 'approved');
-
-            $email = $currentData['email'] ?? 'unspecified';
-            Log::info("[STUB EMAIL DISPATCH] Verification code {$verificationCode} dispatched to approved provider '{$businessName}' ({$email}) at {$dispatchedAt}");
-
-            return $this->formatDocument($docRef->snapshot());
-        } catch (Throwable $e) {
-            Log::error("FirebaseProviderService: approveProvider failed for {$id}", ['error' => $e->getMessage()]);
-            return $this->mockFallback->approveProvider($id);
+        $docRef = $this->findDocRef($id);
+        if (!$docRef) {
+            return null;
         }
+
+        $currentData = $docRef->snapshot()->data() ?? [];
+        $isEmailVerified = (bool) ($currentData['email_verified'] ?? false)
+            || ($currentData['email_verification_status'] ?? '') === 'verified';
+
+        if (!$isEmailVerified) {
+            throw new HttpException(422, 'Provider email address must be verified before approval.');
+        }
+
+        $type = (string) ($currentData['type'] ?? 'shop');
+        $documents = isset($currentData['documents']) && is_array($currentData['documents'])
+            ? $currentData['documents']
+            : [];
+
+        if (!$this->hasMandatoryDocuments($type, $documents)) {
+            throw new HttpException(422, 'Mandatory verification documents must be submitted before approval.');
+        }
+
+        $approvedAt = now()->toIso8601String();
+        $updatePayload = [
+            'status'          => 'approved',
+            'approval_status' => 'approved',
+            'rejection_reason' => null,
+            'admin_feedback'  => null,
+            'approved_at'     => $approvedAt,
+        ];
+
+        $this->syncProviderTransaction($docRef->id(), $type, $updatePayload);
+
+        return $this->formatDocument($docRef->snapshot());
     }
 
     /**
-     * Reject provider registration with optional reason and update Firestore.
-     *
-     * @param string $id
-     * @param string|null $reason
-     * @return array|null
+     * Reject provider registration with a mandatory reason and update Firestore atomically.
      */
     public function rejectProvider(string $id, ?string $reason = null): ?array
     {
@@ -297,42 +362,164 @@ class FirebaseProviderService implements ProviderServiceInterface
             return $this->mockFallback->rejectProvider($id, $reason);
         }
 
-        try {
-            $docRef = $this->findDocRef($id);
-            if (!$docRef) {
-                return null;
-            }
-
-            $currentData = $docRef->snapshot()->data() ?? [];
-            $rejectionReason = $reason ?? 'Credentials and documentation could not be verified.';
-
-            $updatePayload = [
-                'status' => 'rejected',
-                'approval_status' => 'rejected',
-                'rejection_reason' => $rejectionReason,
-            ];
-
-            $docRef->set($updatePayload, ['merge' => true]);
-
-            $type = (string) ($currentData['type'] ?? 'shop');
-            $this->syncProviderTargetCollection($id, $type, 'rejected');
-
-            $businessName = $currentData['business_name'] ?? 'Provider ' . $id;
-            Log::warning("[PROVIDER REGISTRATION REJECTED] Provider ID {$id} ('{$businessName}') rejected by administrator. Reason: {$rejectionReason}");
-
-            return $this->formatDocument($docRef->snapshot());
-        } catch (Throwable $e) {
-            Log::error("FirebaseProviderService: rejectProvider failed for {$id}", ['error' => $e->getMessage()]);
-            return $this->mockFallback->rejectProvider($id, $reason);
+        $trimmedReason = trim((string) ($reason ?? ''));
+        if ($trimmedReason === '') {
+            throw new HttpException(422, 'A rejection reason is required.');
         }
+
+        $docRef = $this->findDocRef($id);
+        if (!$docRef) {
+            return null;
+        }
+
+        $currentData = $docRef->snapshot()->data() ?? [];
+        $type = (string) ($currentData['type'] ?? 'shop');
+
+        $updatePayload = [
+            'status'           => 'rejected',
+            'approval_status'  => 'rejected',
+            'rejection_reason' => $trimmedReason,
+            'rejected_at'      => now()->toIso8601String(),
+        ];
+
+        $this->syncProviderTransaction($docRef->id(), $type, $updatePayload);
+
+        Log::warning("[PROVIDER REGISTRATION REJECTED] Provider ID {$id} rejected. Reason: {$trimmedReason}");
+
+        return $this->formatDocument($docRef->snapshot());
+    }
+
+    /**
+     * Request additional information or documents from a provider.
+     */
+    public function requestProviderInfo(string $id, string $feedback): ?array
+    {
+        if (!$this->isConnected()) {
+            return null;
+        }
+
+        $docRef = $this->findDocRef($id);
+        if (!$docRef) {
+            return null;
+        }
+
+        $docRef->set([
+            'admin_feedback'    => trim($feedback),
+            'info_requested_at' => now()->toIso8601String(),
+        ], ['merge' => true]);
+
+        return $this->formatDocument($docRef->snapshot());
+    }
+
+    /**
+     * Attach or replace a verification document metadata entry on a provider record.
+     */
+    public function attachProviderDocument(string $id, string $docType, array $documentMeta): ?array
+    {
+        if (!$this->isConnected()) {
+            return null;
+        }
+
+        $docRef = $this->findDocRef($id);
+        if (!$docRef) {
+            return null;
+        }
+
+        $currentData = $docRef->snapshot()->data() ?? [];
+        $existingDocs = isset($currentData['documents']) && is_array($currentData['documents'])
+            ? $currentData['documents']
+            : [];
+
+        $filteredDocs = array_values(array_filter(
+            $existingDocs,
+            fn ($d) => !is_array($d) || ($d['doc_type'] ?? null) !== $docType
+        ));
+        $filteredDocs[] = $documentMeta;
+
+        $docRef->set(['documents' => $filteredDocs], ['merge' => true]);
+
+        return $this->formatDocument($docRef->snapshot());
+    }
+
+    /**
+     * Retrieve a specific document metadata entry from a provider record (including internal storage_path).
+     */
+    public function getProviderDocument(string $id, string $docId): ?array
+    {
+        if (!$this->isConnected()) {
+            return null;
+        }
+
+        $docRef = $this->findDocRef($id);
+        if (!$docRef) {
+            return null;
+        }
+
+        $data = $docRef->snapshot()->data() ?? [];
+        foreach (($data['documents'] ?? []) as $doc) {
+            if (is_array($doc) && (string) ($doc['id'] ?? '') === $docId) {
+                return $doc;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Resubmit a rejected provider application back to pending review.
+     */
+    public function resubmitProviderApplication(string $id, array $updates = []): ?array
+    {
+        if (!$this->isConnected()) {
+            return null;
+        }
+
+        $docRef = $this->findDocRef($id);
+        if (!$docRef) {
+            return null;
+        }
+
+        $currentData = $docRef->snapshot()->data() ?? [];
+        $currentStatus = strtolower((string) ($currentData['status'] ?? $currentData['approval_status'] ?? ''));
+        if ($currentStatus !== 'rejected') {
+            throw new HttpException(422, 'Only rejected provider applications can be resubmitted.');
+        }
+
+        $isEmailVerified = (bool) ($currentData['email_verified'] ?? false)
+            || ($currentData['email_verification_status'] ?? '') === 'verified';
+        if (!$isEmailVerified) {
+            throw new HttpException(422, 'Please verify your email address before resubmitting.');
+        }
+
+        $type = (string) ($currentData['type'] ?? 'shop');
+        $documents = isset($currentData['documents']) && is_array($currentData['documents'])
+            ? $currentData['documents']
+            : [];
+        if (!$this->hasMandatoryDocuments($type, $documents)) {
+            throw new HttpException(422, 'Please upload all mandatory verification documents before resubmitting.');
+        }
+
+        $payload = [
+            'status'                    => 'pending',
+            'approval_status'           => 'pending',
+            'previous_rejection_reason' => $currentData['rejection_reason'] ?? null,
+            'rejection_reason'          => null,
+            'resubmitted_at'            => now()->toIso8601String(),
+        ];
+
+        foreach (['business_name', 'phone', 'city', 'address'] as $field) {
+            if (isset($updates[$field]) && trim((string) $updates[$field]) !== '') {
+                $payload[$field] = trim((string) $updates[$field]);
+            }
+        }
+
+        $this->syncProviderTransaction($docRef->id(), $type, $payload);
+
+        return $this->formatDocument($docRef->snapshot());
     }
 
     /**
      * Update status (e.g., active, suspended, approved, pending, rejected).
-     *
-     * @param string $id
-     * @param string $status
-     * @return array|null
      */
     public function updateProviderStatus(string $id, string $status): ?array
     {
@@ -340,54 +527,58 @@ class FirebaseProviderService implements ProviderServiceInterface
             return $this->mockFallback->updateProviderStatus($id, $status);
         }
 
-        try {
-            $docRef = $this->findDocRef($id);
-            if (!$docRef) {
-                return null;
-            }
-
-            $currentData = $docRef->snapshot()->data() ?? [];
-            $updatePayload = [
-                'status' => $status,
-                'approval_status' => $status,
-            ];
-
-            $docRef->set($updatePayload, ['merge' => true]);
-
-            $type = (string) ($currentData['type'] ?? 'shop');
-            $this->syncProviderTargetCollection($id, $type, $status);
-
-            return $this->formatDocument($docRef->snapshot());
-        } catch (Throwable $e) {
-            Log::error("FirebaseProviderService: updateProviderStatus failed for {$id}", ['error' => $e->getMessage()]);
-            return $this->mockFallback->updateProviderStatus($id, $status);
+        $docRef = $this->findDocRef($id);
+        if (!$docRef) {
+            return null;
         }
+
+        $currentData = $docRef->snapshot()->data() ?? [];
+        $type = (string) ($currentData['type'] ?? 'shop');
+
+        $updatePayload = [
+            'status'          => $status,
+            'approval_status' => $status,
+        ];
+
+        $this->syncProviderTransaction($docRef->id(), $type, $updatePayload);
+
+        return $this->formatDocument($docRef->snapshot());
     }
 
     /**
-     * Sync approval/rejection/status across shops and service_centres collections.
+     * Atomically update provider document and its associated shop or service_centres document.
      */
-    private function syncProviderTargetCollection(string $id, string $type, string $status): void
+    private function syncProviderTransaction(string $docId, string $type, array $payload): void
     {
         if (!$this->db) {
             return;
         }
 
-        try {
-            if ($type === 'shop' || $type === 'spare_parts_shop') {
-                $shopRef = $this->db->collection('shops')->document($id);
-                if ($shopRef->snapshot()->exists()) {
-                    $shopRef->set(['status' => $status, 'approval_status' => $status], ['merge' => true]);
-                }
-            } elseif ($type === 'service_center' || $type === 'service_centre' || $type === 'garage') {
-                $centreRef = $this->db->collection('service_centres')->document($id);
-                if ($centreRef->snapshot()->exists()) {
-                    $centreRef->set(['status' => $status, 'approval_status' => $status], ['merge' => true]);
+        $providerRef = $this->collection->document($docId);
+        $targetRef = null;
+        $targetPayload = $payload;
+
+        if ($type === 'shop' || $type === 'spare_parts_shop') {
+            $candidate = $this->db->collection('shops')->document($docId);
+            if ($candidate->snapshot()->exists()) {
+                $targetRef = $candidate;
+                if (isset($payload['business_name'])) {
+                    $targetPayload['name'] = $payload['business_name'];
                 }
             }
-        } catch (Throwable $e) {
-            Log::warning("FirebaseProviderService: Could not sync status to target collection for {$id}: " . $e->getMessage());
+        } elseif (in_array($type, ['service_center', 'service_centre', 'garage'], true)) {
+            $candidate = $this->db->collection('service_centres')->document($docId);
+            if ($candidate->snapshot()->exists()) {
+                $targetRef = $candidate;
+            }
         }
+
+        $this->db->runTransaction(function (Transaction $transaction) use ($providerRef, $payload, $targetRef, $targetPayload) {
+            $transaction->set($providerRef, $payload, ['merge' => true]);
+            if ($targetRef) {
+                $transaction->set($targetRef, $targetPayload, ['merge' => true]);
+            }
+        });
     }
 
 
