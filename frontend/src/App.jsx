@@ -2,9 +2,11 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
-import AdminLayout from './layouts/AdminLayout/AdminLayout';
-import ShopLayout   from './layouts/ShopLayout/ShopLayout';
-import GarageLayout from './layouts/GarageLayout/GarageLayout';
+import AdminLayout        from './layouts/AdminLayout/AdminLayout';
+import ShopLayout         from './layouts/ShopLayout/ShopLayout';
+import GarageLayout       from './layouts/GarageLayout/GarageLayout';
+import VehicleOwnerLayout from './layouts/VehicleOwnerLayout/VehicleOwnerLayout';
+import { VehicleOwnerProvider } from './context/VehicleOwnerContext';
 
 // ── Auth / Public pages ───────────────────────────────────────────────────
 import LandingPage              from './pages/public/LandingPage';
@@ -20,6 +22,13 @@ import VerifyEmailPage          from './pages/auth/VerifyEmailPage';
 import AuthActionPage           from './pages/auth/AuthActionPage';
 import ForgotPasswordPage       from './pages/auth/ForgotPasswordPage';
 import ResetPasswordPage        from './pages/auth/ResetPasswordPage';
+
+// ── Vehicle Owner pages ───────────────────────────────────────────────────
+import VehicleOwnerDashboard        from './pages/vehicle-owner/VehicleOwnerDashboard';
+import MyVehiclesPage               from './pages/vehicle-owner/MyVehiclesPage';
+import AIDiagnosisPage              from './pages/vehicle-owner/AIDiagnosisPage';
+import SparePartsFinderPage         from './pages/vehicle-owner/SparePartsFinderPage';
+import VehicleOwnerPlaceholderPage  from './pages/vehicle-owner/VehicleOwnerPlaceholderPage';
 
 // ── Admin pages ───────────────────────────────────────────────────────────
 import DashboardPage     from './pages/admin/DashboardPage';
@@ -83,9 +92,72 @@ export default function App() {
           <Route path="/verify-email"                  element={<VerifyEmailPage />} />
           <Route path="/auth/action"                   element={<AuthActionPage />} />
 
-          {/* ── Protected status routes for upcoming Phase 04/05 dashboards ── */}
+          {/* ── Protected Vehicle Owner routes ── */}
           <Route element={<ProtectedRoute allowedRoles={['Vehicle Owner']} loginPath="/vehicle-owner/login" />}>
-            <Route path="/vehicle-owner/status" element={<PortalStatusPage />} />
+            <Route
+              element={
+                <VehicleOwnerProvider>
+                  <VehicleOwnerLayout />
+                </VehicleOwnerProvider>
+              }
+            >
+              <Route path="/vehicle-owner/dashboard"            element={<VehicleOwnerDashboard />} />
+              <Route path="/vehicle-owner/my-vehicles"          element={<MyVehiclesPage />} />
+              <Route path="/vehicle-owner/diagnosis"            element={<AIDiagnosisPage />} />
+              <Route path="/vehicle-owner/spare-parts"          element={<SparePartsFinderPage />} />
+              <Route
+                path="/vehicle-owner/service-providers"
+                element={
+                  <VehicleOwnerPlaceholderPage
+                    title="Find Service Providers"
+                    description="Discover nearby spare part shops, service centres, and mechanics."
+                    targetPhase="Phase 05.3"
+                  />
+                }
+              />
+              <Route
+                path="/vehicle-owner/emergency-assistance"
+                element={
+                  <VehicleOwnerPlaceholderPage
+                    title="Emergency Assistance"
+                    description="Request on-spot mechanic support when experiencing a vehicle breakdown."
+                    targetPhase="Phase 05.3"
+                  />
+                }
+              />
+              <Route
+                path="/vehicle-owner/activities"
+                element={
+                  <VehicleOwnerPlaceholderPage
+                    title="My Activities"
+                    description="Track your service bookings, mechanic requests, and diagnosis history."
+                    targetPhase="Phase 05.4"
+                  />
+                }
+              />
+              <Route
+                path="/vehicle-owner/messages-support"
+                element={
+                  <VehicleOwnerPlaceholderPage
+                    title="Messages & Support"
+                    description="View provider inquiries, replies, and platform support."
+                    targetPhase="Phase 05.5"
+                  />
+                }
+              />
+              <Route
+                path="/vehicle-owner/profile-settings"
+                element={
+                  <VehicleOwnerPlaceholderPage
+                    title="My Profile & Settings"
+                    description="Manage your Vehicle Owner profile details and account preferences."
+                    targetPhase="Phase 05.5"
+                  />
+                }
+              />
+            </Route>
+            <Route path="/vehicle-owner/status" element={<Navigate to="/vehicle-owner/dashboard" replace />} />
+            <Route path="/vehicle-owner"        element={<Navigate to="/vehicle-owner/dashboard" replace />} />
           </Route>
           <Route element={<ProtectedRoute allowedRoles={['Mechanic', 'Shop Owner', 'Service Centre Owner']} loginPath="/provider/login" requireVerifiedEmail={false} />}>
             <Route path="/provider/status" element={<PortalStatusPage />} />

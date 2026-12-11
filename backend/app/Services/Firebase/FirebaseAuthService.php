@@ -335,7 +335,7 @@ class FirebaseAuthService implements AdminAuthServiceInterface
             'Shop Owner'           => $isApprovedProvider ? '/shop/dashboard' : '/provider/status',
             'Service Centre Owner' => $isApprovedProvider ? '/garage/dashboard' : '/provider/status',
             'Mechanic'             => '/provider/status',
-            'Vehicle Owner'        => '/vehicle-owner/status',
+            'Vehicle Owner'        => '/vehicle-owner/dashboard',
             default                => '/',
         };
     }

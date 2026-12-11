@@ -7,7 +7,7 @@ export default function VehicleOwnerLoginPage() {
   const { loginWithPortal } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = location.state?.from?.pathname ?? '/vehicle-owner/status';
+  const from = location.state?.from?.pathname ?? '/vehicle-owner/dashboard';
 
   const handleAuthenticate = async ({ email, password }) => {
     const result = await loginWithPortal({ email, password, portal: 'vehicle_owner' });

@@ -1,0 +1,256 @@
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { useAuth } from './AuthContext';
+import {
+  createInitialDemoVehicles,
+  DEMO_ACTIVE_REQUESTS,
+  DEMO_SERVICE_BOOKINGS,
+  DEMO_DIAGNOSIS_RECORDS,
+  DEMO_RECOMMENDATIONS,
+  DEMO_NOTIFICATIONS,
+} from '../services/vehicleOwnerDemoData';
+
+const VehicleOwnerContext = createContext(null);
+
+const MAX_COMPARISON_ITEMS = 4;
+
+export function VehicleOwnerProvider({ children }) {
+  const { user } = useAuth();
+  const sessionKey = user?.id || user?.firebase_uid || 'guest';
+
+  const [vehicles, setVehicles] = useState(() => createInitialDemoVehicles());
+  const [diagnosisRecords, setDiagnosisRecords] = useState(DEMO_DIAGNOSIS_RECORDS);
+  const [comparisonParts, setComparisonParts] = useState([]);
+  const [recentActivities, setRecentActivities] = useState([
+    {
+      id: 'act-init-1',
+      type: 'vehicle_added',
+      title: 'Demonstration garage loaded',
+      detail: 'Sample vehicles initialised for Phase 05.1 preview.',
+      date: '2026-12-12',
+      status: 'Demo',
+    },
+    {
+      id: 'act-init-2',
+      type: 'diagnosis',
+      title: 'Sample diagnosis record',
+      detail: 'Daily Commuter — Brake inspection note (Demo).',
+      date: '2026-12-08',
+      status: 'Demo',
+    },
+  ]);
+  const [notifications, setNotifications] = useState(DEMO_NOTIFICATIONS);
+
+  const objectUrlsRef = useRef(new Set());
+
+  const revokeObjectUrl = useCallback((url) => {
+    if (url && typeof url === 'string' && url.startsWith('blob:')) {
+      URL.revokeObjectURL(url);
+      objectUrlsRef.current.delete(url);
+    }
+  }, []);
+
+  // Reset isolated demonstration state when authenticated user changes
+  useEffect(() => {
+    setVehicles(createInitialDemoVehicles());
+    setDiagnosisRecords(DEMO_DIAGNOSIS_RECORDS);
+    setComparisonParts([]);
+    setNotifications(DEMO_NOTIFICATIONS);
+  }, [sessionKey]);
+
+  // Clean up any temporary object URLs on unmount
+  useEffect(() => {
+    const urls = objectUrlsRef.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
+
+  const trackObjectUrl = useCallback((url) => {
+    if (url && typeof url === 'string' && url.startsWith('blob:')) {
+      objectUrlsRef.current.add(url);
+    }
+  }, []);
+
+  const pushActivity = useCallback((type, title, detail, status = 'Updated') => {
+    setRecentActivities((prev) => [
+      {
+        id: `act-${Date.now()}`,
+        type,
+        title,
+        detail,
+        date: new Date().toISOString().slice(0, 10),
+        status,
+      },
+      ...prev.slice(0, 9),
+    ]);
+  }, []);
+
+  const addVehicle = useCallback(
+    (vehicleInput) => {
+      const id = `demo-veh-${Date.now()}`;
+      if (vehicleInput.image_url) {
+        trackObjectUrl(vehicleInput.image_url);
+      }
+
+      setVehicles((prev) => {
+        const shouldBeDefault = Boolean(vehicleInput.is_default) || prev.length === 0;
+        const normalized = prev.map((v) =>
+          shouldBeDefault ? { ...v, is_default: false } : v
+        );
+        const nextVehicle = {
+          ...vehicleInput,
+          id,
+          is_default: shouldBeDefault,
+          created_at: new Date().toISOString().slice(0, 10),
+        };
+        return [nextVehicle, ...normalized];
+      });
+
+      const label = vehicleInput.nickname?.trim() || `${vehicleInput.brand} ${vehicleInput.model}`;
+      pushActivity('vehicle_added', 'Vehicle added (Demo)', `${label} (${vehicleInput.year})`, 'Saved');
+      return id;
+    },
+    [pushActivity, trackObjectUrl]
+  );
+
+  const updateVehicle = useCallback(
+    (id, updates) => {
+      if (updates.image_url) {
+        trackObjectUrl(updates.image_url);
+      }
+
+      setVehicles((prev) => {
+        const existing = prev.find((v) => v.id === id);
+        if (existing?.image_url && existing.image_url !== updates.image_url) {
+          revokeObjectUrl(existing.image_url);
+        }
+
+        const shouldBeDefault = Boolean(updates.is_default);
+        const mapped = prev.map((v) => {
+          if (v.id === id) {
+            return { ...v, ...updates, is_default: shouldBeDefault || v.is_default };
+          }
+          return shouldBeDefault ? { ...v, is_default: false } : v;
+        });
+
+        // Ensure at least one vehicle remains default if any exist
+        if (mapped.length > 0 && !mapped.some((v) => v.is_default)) {
+          mapped[0] = { ...mapped[0], is_default: true };
+        }
+        return mapped;
+      });
+
+      const label = updates.nickname?.trim() || `${updates.brand} ${updates.model}`;
+      pushActivity('vehicle_updated', 'Vehicle updated (Demo)', label, 'Updated');
+    },
+    [pushActivity, revokeObjectUrl, trackObjectUrl]
+  );
+
+  const removeVehicle = useCallback(
+    (id) => {
+      let removedLabel = 'Vehicle';
+      setVehicles((prev) => {
+        const target = prev.find((v) => v.id === id);
+        if (target) {
+          removedLabel = target.nickname?.trim() || `${target.brand} ${target.model}`;
+          if (target.image_url) {
+            revokeObjectUrl(target.image_url);
+          }
+        }
+
+        const remaining = prev.filter((v) => v.id !== id);
+        if (remaining.length > 0 && !remaining.some((v) => v.is_default)) {
+          remaining[0] = { ...remaining[0], is_default: true };
+        }
+        return remaining;
+      });
+
+      pushActivity('vehicle_removed', 'Vehicle removed (Demo)', removedLabel, 'Removed');
+    },
+    [pushActivity, revokeObjectUrl]
+  );
+
+  const setDefaultVehicle = useCallback(
+    (id) => {
+      let selectedLabel = 'Vehicle';
+      setVehicles((prev) =>
+        prev.map((v) => {
+          if (v.id === id) {
+            selectedLabel = v.nickname?.trim() || `${v.brand} ${v.model}`;
+            return { ...v, is_default: true };
+          }
+          return { ...v, is_default: false };
+        })
+      );
+      pushActivity('default_vehicle', 'Default vehicle changed (Demo)', selectedLabel, 'Default');
+    },
+    [pushActivity]
+  );
+
+  const addToComparison = useCallback((part) => {
+    let outcome = 'added';
+    setComparisonParts((prev) => {
+      if (prev.some((p) => p.id === part.id)) {
+        outcome = 'duplicate';
+        return prev;
+      }
+      if (prev.length >= MAX_COMPARISON_ITEMS) {
+        outcome = 'limit';
+        return prev;
+      }
+      return [...prev, part];
+    });
+    return outcome;
+  }, []);
+
+  const removeFromComparison = useCallback((partId) => {
+    setComparisonParts((prev) => prev.filter((p) => p.id !== partId));
+  }, []);
+
+  const clearComparison = useCallback(() => {
+    setComparisonParts([]);
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  }, []);
+
+  const defaultVehicle = vehicles.find((v) => v.is_default) || vehicles[0] || null;
+
+  return (
+    <VehicleOwnerContext.Provider
+      value={{
+        isDemonstrationMode: true,
+        vehicles,
+        defaultVehicle,
+        activeRequests: DEMO_ACTIVE_REQUESTS,
+        serviceBookings: DEMO_SERVICE_BOOKINGS,
+        diagnosisRecords,
+        comparisonParts,
+        maxComparisonItems: MAX_COMPARISON_ITEMS,
+        recommendations: DEMO_RECOMMENDATIONS,
+        recentActivities,
+        notifications,
+        addVehicle,
+        updateVehicle,
+        removeVehicle,
+        setDefaultVehicle,
+        addToComparison,
+        removeFromComparison,
+        clearComparison,
+        markAllNotificationsRead,
+      }}
+    >
+      {children}
+    </VehicleOwnerContext.Provider>
+  );
+}
+
+export function useVehicleOwner() {
+  const ctx = useContext(VehicleOwnerContext);
+  if (!ctx) {
+    throw new Error('useVehicleOwner must be used inside <VehicleOwnerProvider>');
+  }
+  return ctx;
+}
