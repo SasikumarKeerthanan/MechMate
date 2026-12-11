@@ -2,8 +2,10 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { useAuth } from './AuthContext';
 import {
   createInitialDemoVehicles,
-  DEMO_ACTIVE_REQUESTS,
+  BOOKING_TERMINAL_STATUSES,
   DEMO_SERVICE_BOOKINGS,
+  DEMO_COMPLETED_MECHANIC_REQUESTS,
+  DEMO_REVIEWS,
   DEMO_DIAGNOSIS_RECORDS,
   DEMO_RECOMMENDATIONS,
   DEMO_NOTIFICATIONS,
@@ -20,6 +22,9 @@ export function VehicleOwnerProvider({ children }) {
   const [vehicles, setVehicles] = useState(() => createInitialDemoVehicles());
   const [diagnosisRecords, setDiagnosisRecords] = useState(DEMO_DIAGNOSIS_RECORDS);
   const [comparisonParts, setComparisonParts] = useState([]);
+  const [serviceBookings, setServiceBookings] = useState(DEMO_SERVICE_BOOKINGS);
+  const [emergencyRequests, setEmergencyRequests] = useState(DEMO_COMPLETED_MECHANIC_REQUESTS);
+  const [reviews, setReviews] = useState(DEMO_REVIEWS);
   const [recentActivities, setRecentActivities] = useState([
     {
       id: 'act-init-1',
@@ -54,6 +59,9 @@ export function VehicleOwnerProvider({ children }) {
     setVehicles(createInitialDemoVehicles());
     setDiagnosisRecords(DEMO_DIAGNOSIS_RECORDS);
     setComparisonParts([]);
+    setServiceBookings(DEMO_SERVICE_BOOKINGS);
+    setEmergencyRequests(DEMO_COMPLETED_MECHANIC_REQUESTS);
+    setReviews(DEMO_REVIEWS);
     setNotifications(DEMO_NOTIFICATIONS);
   }, [sessionKey]);
 
@@ -212,10 +220,238 @@ export function VehicleOwnerProvider({ children }) {
     setComparisonParts([]);
   }, []);
 
+  const addServiceBooking = useCallback(
+    (bookingInput) => {
+      const booking = {
+        id: `demo-book-${Date.now()}`,
+        reference_no: `BK-DEMO-${String(Date.now()).slice(-5)}`,
+        ...bookingInput,
+        status: 'Pending',
+        is_preferred_only: true,
+        created_at: new Date().toISOString().slice(0, 10),
+      };
+      setServiceBookings((prev) => [booking, ...prev]);
+      pushActivity(
+        'booking_created',
+        'Service booking preview created (Demo)',
+        `${booking.service_name} at ${booking.provider_name}`,
+        'Demo'
+      );
+      return booking;
+    },
+    [pushActivity]
+  );
+
+  const createEmergencyRequest = useCallback(
+    (reqInput) => {
+      const hasActive = emergencyRequests.some(
+        (r) => !['Completed', 'Cancelled', 'Rejected'].includes(r.status)
+      );
+      if (hasActive) {
+        return { error: 'An active demonstration emergency request already exists. Cancel or complete it before creating another.' };
+      }
+
+      const created = {
+        id: `demo-emg-${Date.now()}`,
+        reference_no: `EMG-DEMO-${String(Date.now()).slice(-5)}`,
+        ...reqInput,
+        status: 'Pending',
+        created_at: new Date().toLocaleString(),
+      };
+      setEmergencyRequests((prev) => [created, ...prev]);
+      pushActivity(
+        'emergency_requested',
+        'Emergency assistance preview created (Demo)',
+        `${created.breakdown_category} — ${created.vehicle_name}`,
+        'Pending'
+      );
+      return { request: created };
+    },
+    [emergencyRequests, pushActivity]
+  );
+
+  const cancelEmergencyRequest = useCallback(
+    (reqId, reason = '') => {
+      let cancelledTitle = 'Emergency request';
+      setEmergencyRequests((prev) =>
+        prev.map((r) => {
+          if (r.id === reqId && r.status !== 'Completed') {
+            cancelledTitle = r.reference_no || r.id;
+            return { ...r, status: 'Cancelled', cancellation_reason: reason };
+          }
+          return r;
+        })
+      );
+      pushActivity(
+        'emergency_cancelled',
+        'Emergency request cancelled (Demo)',
+        cancelledTitle,
+        'Cancelled'
+      );
+    },
+    [pushActivity]
+  );
+
+  const previewEmergencyStatus = useCallback((reqId, nextStatus) => {
+    setEmergencyRequests((prev) =>
+      prev.map((r) => (r.id === reqId ? { ...r, status: nextStatus } : r))
+    );
+  }, []);
+
+  const rescheduleServiceBooking = useCallback(
+    (bookingId, { new_date, new_time, reason = '' }) => {
+      let updatedRef = '';
+      let blocked = false;
+      setServiceBookings((prev) =>
+        prev.map((b) => {
+          if (b.id !== bookingId) return b;
+          if (BOOKING_TERMINAL_STATUSES.includes(b.status)) {
+            blocked = true;
+            return b;
+          }
+          updatedRef = b.reference_no || b.id;
+          return {
+            ...b,
+            status: 'Rescheduling Requested',
+            reschedule_request: {
+              requested_date: new_date,
+              requested_time: new_time,
+              reason: reason.trim(),
+              requested_at: new Date().toLocaleString(),
+            },
+          };
+        })
+      );
+      if (blocked) return { error: 'This booking cannot be rescheduled.' };
+      pushActivity(
+        'booking_rescheduled',
+        'Booking reschedule requested (Demo)',
+        `${updatedRef} -> ${new_date} at ${new_time}`,
+        'Rescheduling Requested'
+      );
+      return { success: true };
+    },
+    [pushActivity]
+  );
+
+  const cancelServiceBooking = useCallback(
+    (bookingId, reason = '') => {
+      let cancelledRef = '';
+      let blocked = false;
+      setServiceBookings((prev) =>
+        prev.map((b) => {
+          if (b.id !== bookingId) return b;
+          if (BOOKING_TERMINAL_STATUSES.includes(b.status)) {
+            blocked = true;
+            return b;
+          }
+          cancelledRef = b.reference_no || b.id;
+          return {
+            ...b,
+            status: 'Cancelled',
+            cancellation_reason: reason.trim(),
+            cancelled_at: new Date().toLocaleString(),
+          };
+        })
+      );
+      if (blocked) return { error: 'Completed, cancelled, or rejected bookings cannot be cancelled.' };
+      pushActivity(
+        'booking_cancelled',
+        'Service booking cancelled (Demo)',
+        cancelledRef,
+        'Cancelled'
+      );
+      return { success: true };
+    },
+    [pushActivity]
+  );
+
+  const submitReview = useCallback(
+    ({
+      activity_id,
+      activity_type,
+      activity_reference,
+      provider_id,
+      provider_name,
+      target_type,
+      rating,
+      title,
+      comment,
+    }) => {
+      if (reviews.some((r) => r.activity_id === activity_id)) {
+        return { error: 'A review has already been submitted for this activity.' };
+      }
+
+      const newReview = {
+        id: `demo-rev-${Date.now()}`,
+        activity_id,
+        activity_type,
+        activity_reference,
+        provider_id,
+        provider_name,
+        target_type,
+        rating: Number(rating),
+        title: title.trim(),
+        comment: comment.trim(),
+        status: 'pending',
+        created_at: new Date().toISOString().slice(0, 10),
+        updated_at: null,
+        is_demo: true,
+        provider_reply: null,
+      };
+      setReviews((prev) => [newReview, ...prev]);
+      pushActivity(
+        'review_submitted',
+        'Review submitted (Demo)',
+        `${provider_name} — ${rating}/5 stars`,
+        'Pending'
+      );
+      return { review: newReview };
+    },
+    [reviews, pushActivity]
+  );
+
+  const updateReview = useCallback(
+    (reviewId, { rating, title, comment }) => {
+      setReviews((prev) =>
+        prev.map((r) =>
+          r.id === reviewId
+            ? {
+                ...r,
+                rating: Number(rating),
+                title: title.trim(),
+                comment: comment.trim(),
+                status: 'pending',
+                updated_at: new Date().toISOString().slice(0, 10),
+              }
+            : r
+        )
+      );
+      pushActivity('review_updated', 'Review updated (Demo)', title.trim(), 'Pending');
+    },
+    [pushActivity]
+  );
+
+  const removeReview = useCallback(
+    (reviewId) => {
+      let removedName = 'Review';
+      setReviews((prev) => {
+        const target = prev.find((r) => r.id === reviewId);
+        if (target) removedName = target.provider_name;
+        return prev.filter((r) => r.id !== reviewId);
+      });
+      pushActivity('review_removed', 'Review removed (Demo)', removedName, 'Removed');
+    },
+    [pushActivity]
+  );
+
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }, []);
 
+  const activeRequests = emergencyRequests.filter(
+    (r) => !['Completed', 'Cancelled', 'Rejected'].includes(r.status)
+  );
   const defaultVehicle = vehicles.find((v) => v.is_default) || vehicles[0] || null;
 
   return (
@@ -224,8 +460,10 @@ export function VehicleOwnerProvider({ children }) {
         isDemonstrationMode: true,
         vehicles,
         defaultVehicle,
-        activeRequests: DEMO_ACTIVE_REQUESTS,
-        serviceBookings: DEMO_SERVICE_BOOKINGS,
+        activeRequests,
+        emergencyRequests,
+        serviceBookings,
+        reviews,
         diagnosisRecords,
         comparisonParts,
         maxComparisonItems: MAX_COMPARISON_ITEMS,
@@ -239,6 +477,15 @@ export function VehicleOwnerProvider({ children }) {
         addToComparison,
         removeFromComparison,
         clearComparison,
+        addServiceBooking,
+        rescheduleServiceBooking,
+        cancelServiceBooking,
+        createEmergencyRequest,
+        cancelEmergencyRequest,
+        previewEmergencyStatus,
+        submitReview,
+        updateReview,
+        removeReview,
         markAllNotificationsRead,
       }}
     >

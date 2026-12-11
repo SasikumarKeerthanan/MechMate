@@ -15,6 +15,7 @@ export default function SparePartDetailsModal({
   onClose,
   onAddToComparison,
   onSearchSimilar,
+  onViewShop,
 }) {
   const navigate = useNavigate();
   if (!part) return null;
@@ -99,6 +100,18 @@ export default function SparePartDetailsModal({
             >
               {isCompared ? 'In Comparison' : '+ Add to Comparison'}
             </button>
+            {onViewShop && part.shop_id && (
+              <button
+                type="button"
+                className="vo-btn vo-btn--secondary vo-btn--sm"
+                onClick={() => {
+                  onClose();
+                  onViewShop(part.shop_id);
+                }}
+              >
+                View Shop Information
+              </button>
+            )}
             <button
               type="button"
               className="vo-btn vo-btn--secondary vo-btn--sm"

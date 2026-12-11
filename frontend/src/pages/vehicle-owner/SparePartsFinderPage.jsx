@@ -4,10 +4,12 @@ import { useVehicleOwner } from '../../context/VehicleOwnerContext';
 import {
   SPARE_PART_CATEGORIES,
   DEMO_SPARE_PARTS,
+  DEMO_SHOPS,
   DEMO_IMAGE_IDENTIFICATION_SAMPLE,
 } from '../../services/vehicleOwnerDemoData';
 import VehicleSelector from '../../components/vehicle-owner/VehicleSelector';
 import SparePartDetailsModal from '../../components/vehicle-owner/SparePartDetailsModal';
+import ProviderDetailsModal from '../../components/vehicle-owner/ProviderDetailsModal';
 import './VehicleOwnerPages.css';
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -106,6 +108,7 @@ export default function SparePartsFinderPage() {
   const [maxPrice, setMaxPrice] = useState('');
   const [sortBy, setSortBy] = useState('relevance');
   const [detailsPart, setDetailsPart] = useState(null);
+  const [detailsShop, setDetailsShop] = useState(null);
 
   // Image Identification tab state
   const [dragActive, setDragActive] = useState(false);
@@ -949,6 +952,19 @@ export default function SparePartsFinderPage() {
           setSearchTerm('');
           setActiveTab('search');
         }}
+        onViewShop={(shopId) => {
+          const matchedShop = DEMO_SHOPS.find((s) => s.id === shopId) || null;
+          setDetailsShop(matchedShop);
+        }}
+      />
+
+      {/* Shop Details Modal */}
+      <ProviderDetailsModal
+        provider={detailsShop}
+        onClose={() => setDetailsShop(null)}
+        onViewLocation={(shop) =>
+          navigate(`/vehicle-owner/service-providers?tab=map&providerId=${encodeURIComponent(shop.id)}`)
+        }
       />
     </div>
   );

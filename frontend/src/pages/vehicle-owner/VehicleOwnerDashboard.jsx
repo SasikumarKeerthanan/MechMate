@@ -71,7 +71,7 @@ export default function VehicleOwnerDashboard() {
           </div>
         </Link>
 
-        <Link to="/vehicle-owner/activities" className="vo-kpi-card" style={{ '--kpi-accent': '#dc2626', '--kpi-bg': '#fef2f2' }}>
+        <Link to="/vehicle-owner/activities?tab=requests" className="vo-kpi-card" style={{ '--kpi-accent': '#dc2626', '--kpi-bg': '#fef2f2' }}>
           <span className="vo-kpi-bar" />
           <span className="vo-kpi-icon">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -86,7 +86,7 @@ export default function VehicleOwnerDashboard() {
           </div>
         </Link>
 
-        <Link to="/vehicle-owner/activities" className="vo-kpi-card" style={{ '--kpi-accent': '#0d9488', '--kpi-bg': '#f0fdfa' }}>
+        <Link to="/vehicle-owner/activities?tab=bookings" className="vo-kpi-card" style={{ '--kpi-accent': '#0d9488', '--kpi-bg': '#f0fdfa' }}>
           <span className="vo-kpi-bar" />
           <span className="vo-kpi-icon">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

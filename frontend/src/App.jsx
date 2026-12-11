@@ -28,6 +28,9 @@ import VehicleOwnerDashboard        from './pages/vehicle-owner/VehicleOwnerDash
 import MyVehiclesPage               from './pages/vehicle-owner/MyVehiclesPage';
 import AIDiagnosisPage              from './pages/vehicle-owner/AIDiagnosisPage';
 import SparePartsFinderPage         from './pages/vehicle-owner/SparePartsFinderPage';
+import FindServiceProvidersPage     from './pages/vehicle-owner/FindServiceProvidersPage';
+import EmergencyAssistancePage      from './pages/vehicle-owner/EmergencyAssistancePage';
+import MyActivitiesPage             from './pages/vehicle-owner/MyActivitiesPage';
 import VehicleOwnerPlaceholderPage  from './pages/vehicle-owner/VehicleOwnerPlaceholderPage';
 
 // ── Admin pages ───────────────────────────────────────────────────────────
@@ -105,36 +108,9 @@ export default function App() {
               <Route path="/vehicle-owner/my-vehicles"          element={<MyVehiclesPage />} />
               <Route path="/vehicle-owner/diagnosis"            element={<AIDiagnosisPage />} />
               <Route path="/vehicle-owner/spare-parts"          element={<SparePartsFinderPage />} />
-              <Route
-                path="/vehicle-owner/service-providers"
-                element={
-                  <VehicleOwnerPlaceholderPage
-                    title="Find Service Providers"
-                    description="Discover nearby spare part shops, service centres, and mechanics."
-                    targetPhase="Phase 05.3"
-                  />
-                }
-              />
-              <Route
-                path="/vehicle-owner/emergency-assistance"
-                element={
-                  <VehicleOwnerPlaceholderPage
-                    title="Emergency Assistance"
-                    description="Request on-spot mechanic support when experiencing a vehicle breakdown."
-                    targetPhase="Phase 05.3"
-                  />
-                }
-              />
-              <Route
-                path="/vehicle-owner/activities"
-                element={
-                  <VehicleOwnerPlaceholderPage
-                    title="My Activities"
-                    description="Track your service bookings, mechanic requests, and diagnosis history."
-                    targetPhase="Phase 05.4"
-                  />
-                }
-              />
+              <Route path="/vehicle-owner/service-providers"    element={<FindServiceProvidersPage />} />
+              <Route path="/vehicle-owner/emergency-assistance" element={<EmergencyAssistancePage />} />
+              <Route path="/vehicle-owner/activities"           element={<MyActivitiesPage />} />
               <Route
                 path="/vehicle-owner/messages-support"
                 element={
