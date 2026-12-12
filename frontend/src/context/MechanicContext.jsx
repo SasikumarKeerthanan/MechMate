@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import {
   DEMO_ACTIVE_JOBS,
@@ -10,11 +10,16 @@ import {
   DEMO_MECHANIC_REVIEWS,
 } from '../services/mechanicDemoData';
 import {
+  applyMechanicReviewReply,
   computeMechanicRatingSummary,
+  executeMechanicJobMutation,
+  getCanonicalCancelledJobs,
+  getCanonicalCompletedJobs,
   isMechanicDemoModeEnabled,
   isSameAsiaColomboDay,
   MECHANIC_ACTIVE_STATUSES,
   normalizeMechanicStatus,
+  syncAvailabilityAfterJobChange,
   validateRejectionPayload,
 } from '../utils/mechanicValidation';
 
@@ -25,25 +30,33 @@ const DEMO_MODE_ENABLED = isMechanicDemoModeEnabled(
   import.meta.env.VITE_ENABLE_MECHANIC_DEMO
 );
 
+function buildInitialJobState() {
+  if (!DEMO_MODE_ENABLED) {
+    return {
+      availability: null,
+      assistanceRequests: [],
+      activeJobs: [],
+      completedJobs: [],
+      cancelledJobs: [],
+    };
+  }
+  return {
+    availability: syncAvailabilityAfterJobChange('available', DEMO_ACTIVE_JOBS),
+    assistanceRequests: DEMO_ASSISTANCE_REQUESTS,
+    activeJobs: DEMO_ACTIVE_JOBS,
+    completedJobs: DEMO_COMPLETED_JOBS,
+    cancelledJobs: DEMO_CANCELLED_JOBS,
+  };
+}
+
 export function MechanicProvider({ children }) {
   const { user } = useAuth();
   const sessionKey = user?.id || user?.firebase_uid || 'guest';
 
-  const [availability, setAvailability] = useState(() =>
-    DEMO_MODE_ENABLED ? 'available' : null
-  );
-  const [assistanceRequests, setAssistanceRequests] = useState(() =>
-    DEMO_MODE_ENABLED ? DEMO_ASSISTANCE_REQUESTS : []
-  );
-  const [activeJobs, setActiveJobs] = useState(() =>
-    DEMO_MODE_ENABLED ? DEMO_ACTIVE_JOBS : []
-  );
-  const [completedJobs, setCompletedJobs] = useState(() =>
-    DEMO_MODE_ENABLED ? DEMO_COMPLETED_JOBS : []
-  );
-  const [cancelledJobs, setCancelledJobs] = useState(() =>
-    DEMO_MODE_ENABLED ? DEMO_CANCELLED_JOBS : []
-  );
+  const [jobState, setJobState] = useState(buildInitialJobState);
+  const jobStateRef = useRef(jobState);
+  jobStateRef.current = jobState;
+
   const [reviews, setReviews] = useState(() =>
     DEMO_MODE_ENABLED ? DEMO_MECHANIC_REVIEWS : []
   );
@@ -57,23 +70,39 @@ export function MechanicProvider({ children }) {
 
   // Clear and re-isolate account-scoped state on account switch or logout
   useEffect(() => {
-    setAvailability(DEMO_MODE_ENABLED ? 'available' : null);
-    setAssistanceRequests(DEMO_MODE_ENABLED ? DEMO_ASSISTANCE_REQUESTS : []);
-    setActiveJobs(DEMO_MODE_ENABLED ? DEMO_ACTIVE_JOBS : []);
-    setCompletedJobs(DEMO_MODE_ENABLED ? DEMO_COMPLETED_JOBS : []);
-    setCancelledJobs(DEMO_MODE_ENABLED ? DEMO_CANCELLED_JOBS : []);
+    const fresh = buildInitialJobState();
+    jobStateRef.current = fresh;
+    setJobState(fresh);
     setReviews(DEMO_MODE_ENABLED ? DEMO_MECHANIC_REVIEWS : []);
     setNotifications(DEMO_MODE_ENABLED ? DEMO_MECHANIC_NOTIFICATIONS : []);
     setProfilePreview(DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE : null);
     setSupportTickets([]);
   }, [sessionKey]);
 
-  const setDemoAvailability = useCallback((nextAvailability) => {
-    if (!DEMO_MODE_ENABLED) return;
-    if (['available', 'busy', 'offline'].includes(nextAvailability)) {
-      setAvailability(nextAvailability);
+  const runJobMutation = useCallback((action, pendingMessage) => {
+    if (!DEMO_MODE_ENABLED) {
+      return {
+        error:
+          pendingMessage ||
+          'Live mechanic job persistence and progression are scheduled for Phase 08 and Phase 17.',
+      };
     }
+    const { state: nextState, result } = executeMechanicJobMutation(jobStateRef.current, action);
+    if (result?.success) {
+      jobStateRef.current = nextState;
+      setJobState(nextState);
+    }
+    return result;
   }, []);
+
+  const setDemoAvailability = useCallback(
+    (nextAvailability) =>
+      runJobMutation(
+        { type: 'SET_AVAILABILITY', availability: nextAvailability },
+        'Live mechanic availability updates are pending Phase 08.'
+      ),
+    [runJobMutation]
+  );
 
   const markNotificationRead = useCallback((id) => {
     if (!DEMO_MODE_ENABLED) return;
@@ -86,74 +115,12 @@ export function MechanicProvider({ children }) {
   }, []);
 
   const acceptAssistanceRequest = useCallback(
-    (requestId) => {
-      if (!DEMO_MODE_ENABLED) {
-        return { error: 'Live assistance request acceptance is pending Phase 08 and Phase 17.' };
-      }
-      const target = assistanceRequests.find((r) => r.id === requestId);
-      if (!target) {
-        return { error: 'Assistance request not found in this demonstration session.' };
-      }
-      if (normalizeMechanicStatus(target.status) !== 'pending') {
-        return { error: 'Only pending requests can be accepted.' };
-      }
-      const hasExistingActiveJob = activeJobs.some((j) =>
-        MECHANIC_ACTIVE_STATUSES.includes(normalizeMechanicStatus(j.status))
-      );
-      if (hasExistingActiveJob) {
-        return {
-          error:
-            'Single-active-job demonstration policy: you already have an active job in progress. Complete or manage it on Active Jobs first.',
-          activeJobConflict: true,
-        };
-      }
-      if (activeJobs.some((j) => j.request_id === target.id)) {
-        return { error: 'An active job already exists for this request.' };
-      }
-
-      const nowIso = new Date().toISOString();
-      const nextHistory = [
-        ...(Array.isArray(target.status_history) ? target.status_history : []),
-        { status: 'accepted', timestamp: nowIso },
-      ];
-
-      setAssistanceRequests((prev) =>
-        prev.map((r) =>
-          r.id === target.id && normalizeMechanicStatus(r.status) === 'pending'
-            ? {
-                ...r,
-                status: 'accepted',
-                accepted_at: nowIso,
-                updated_at: nowIso,
-                status_history: nextHistory,
-              }
-            : r
-        )
-      );
-
-      const derivedJob = {
-        id: `demo-job-${target.id}`,
-        request_id: target.id,
-        reference_no: target.reference_no || target.id,
-        customer_display_name: target.owner_display_name,
-        contact_phone: target.contact_phone || null,
-        vehicle_snapshot: target.vehicle_snapshot,
-        breakdown_category: target.breakdown_category,
-        breakdown_description: target.breakdown_description,
-        location_summary: target.location_summary,
-        status: 'accepted',
-        status_history: nextHistory,
-        created_at: target.created_at || nowIso,
-        updated_at: nowIso,
-      };
-
-      setActiveJobs((prev) =>
-        prev.some((j) => j.request_id === target.id) ? prev : [derivedJob, ...prev]
-      );
-
-      return { success: true, request: { ...target, status: 'accepted', accepted_at: nowIso }, job: derivedJob };
-    },
-    [assistanceRequests, activeJobs]
+    (requestId) =>
+      runJobMutation(
+        { type: 'ACCEPT_REQUEST', requestId },
+        'Live assistance request acceptance is pending Phase 08 and Phase 17.'
+      ),
+    [runJobMutation]
   );
 
   const rejectAssistanceRequest = useCallback(
@@ -161,7 +128,8 @@ export function MechanicProvider({ children }) {
       if (!DEMO_MODE_ENABLED) {
         return { error: 'Live assistance request rejection is pending Phase 08 and Phase 17.' };
       }
-      const target = assistanceRequests.find((r) => r.id === requestId);
+      const current = jobStateRef.current;
+      const target = current.assistanceRequests.find((r) => r.id === requestId);
       if (!target) {
         return { error: 'Assistance request not found in this demonstration session.' };
       }
@@ -179,8 +147,9 @@ export function MechanicProvider({ children }) {
         { status: 'rejected', timestamp: nowIso, reason: validation.finalReason },
       ];
 
-      setAssistanceRequests((prev) =>
-        prev.map((r) =>
+      const nextState = {
+        ...current,
+        assistanceRequests: current.assistanceRequests.map((r) =>
           r.id === target.id && normalizeMechanicStatus(r.status) === 'pending'
             ? {
                 ...r,
@@ -191,13 +160,121 @@ export function MechanicProvider({ children }) {
                 status_history: nextHistory,
               }
             : r
-        )
-      );
-
+        ),
+      };
+      jobStateRef.current = nextState;
+      setJobState(nextState);
       return { success: true };
     },
-    [assistanceRequests]
+    []
   );
+
+  const progressJobStatus = useCallback(
+    (jobId, nextStatus, note = '') =>
+      runJobMutation(
+        { type: 'PROGRESS_JOB_STATUS', jobId, nextStatus, note },
+        'Live job status updates are scheduled for Phase 17.'
+      ),
+    [runJobMutation]
+  );
+
+  const addJobRepairNote = useCallback(
+    (jobId, note) =>
+      runJobMutation(
+        { type: 'ADD_REPAIR_NOTE', jobId, note },
+        'Live repair note persistence is scheduled for Phase 08 and Phase 17.'
+      ),
+    [runJobMutation]
+  );
+
+  const updateJobRepairNote = useCallback(
+    (jobId, noteId, note) =>
+      runJobMutation(
+        { type: 'UPDATE_REPAIR_NOTE', jobId, noteId, note },
+        'Live repair note persistence is scheduled for Phase 08 and Phase 17.'
+      ),
+    [runJobMutation]
+  );
+
+  const removeJobRepairNote = useCallback(
+    (jobId, noteId) =>
+      runJobMutation(
+        { type: 'REMOVE_REPAIR_NOTE', jobId, noteId },
+        'Live repair note persistence is scheduled for Phase 08 and Phase 17.'
+      ),
+    [runJobMutation]
+  );
+
+  const upsertJobMaterial = useCallback(
+    (jobId, material, materialId = null) =>
+      runJobMutation(
+        { type: 'UPSERT_MATERIAL', jobId, material, materialId },
+        'Live repair material persistence is scheduled for Phase 08 and Phase 17.'
+      ),
+    [runJobMutation]
+  );
+
+  const removeJobMaterial = useCallback(
+    (jobId, materialId) =>
+      runJobMutation(
+        { type: 'REMOVE_MATERIAL', jobId, materialId },
+        'Live repair material persistence is scheduled for Phase 08 and Phase 17.'
+      ),
+    [runJobMutation]
+  );
+
+  const updateJobCostCharges = useCallback(
+    (jobId, charges) =>
+      runJobMutation(
+        { type: 'UPDATE_COST_CHARGES', jobId, ...charges },
+        'Live repair cost persistence is scheduled for Phase 08 and Phase 17.'
+      ),
+    [runJobMutation]
+  );
+
+  const completeActiveJob = useCallback(
+    (jobId, payload) =>
+      runJobMutation(
+        { type: 'COMPLETE_JOB', jobId, payload },
+        'Live job completion is scheduled for Phase 17.'
+      ),
+    [runJobMutation]
+  );
+
+  const cancelActiveJob = useCallback(
+    (jobId, payload) =>
+      runJobMutation(
+        { type: 'CANCEL_JOB', jobId, payload },
+        'Live job cancellation is scheduled for Phase 17.'
+      ),
+    [runJobMutation]
+  );
+
+  const replyToDemoReview = useCallback((reviewId, replyText) => {
+    if (!DEMO_MODE_ENABLED) {
+      return {
+        error: 'Live customer review replies are scheduled for Phase 08 and Phase 18.',
+      };
+    }
+    let actionResult = null;
+    setReviews((prev) => {
+      const { reviews: nextReviews, result } = applyMechanicReviewReply(prev, {
+        reviewId,
+        replyText,
+      });
+      actionResult = result;
+      return nextReviews;
+    });
+    return actionResult || { error: 'Unable to update demonstration review reply.' };
+  }, []);
+
+  const {
+    availability,
+    assistanceRequests,
+    activeJobs,
+    completedJobs,
+    cancelledJobs,
+  } = jobState;
 
   const stats = useMemo(() => {
     if (!DEMO_MODE_ENABLED) {
@@ -208,6 +285,7 @@ export function MechanicProvider({ children }) {
         rejectedTodayCount: null,
         activeJobsCount: null,
         completedJobsCount: null,
+        cancelledJobsCount: null,
         ratingSummary: { average_rating: null, review_count: 0 },
       };
     }
@@ -228,9 +306,8 @@ export function MechanicProvider({ children }) {
     const activeJobsCount = activeJobs.filter((j) =>
       MECHANIC_ACTIVE_STATUSES.includes(normalizeMechanicStatus(j.status))
     ).length;
-    const completedJobsCount = completedJobs.filter(
-      (j) => normalizeMechanicStatus(j.status) === 'completed'
-    ).length;
+    const completedJobsCount = getCanonicalCompletedJobs(completedJobs).length;
+    const cancelledJobsCount = getCanonicalCancelledJobs(cancelledJobs).length;
     const ratingSummary = computeMechanicRatingSummary(reviews);
 
     return {
@@ -240,9 +317,10 @@ export function MechanicProvider({ children }) {
       rejectedTodayCount,
       activeJobsCount,
       completedJobsCount,
+      cancelledJobsCount,
       ratingSummary,
     };
-  }, [assistanceRequests, activeJobs, completedJobs, reviews]);
+  }, [assistanceRequests, activeJobs, completedJobs, cancelledJobs, reviews]);
 
   return (
     <MechanicContext.Provider
@@ -263,6 +341,16 @@ export function MechanicProvider({ children }) {
         markAllNotificationsRead,
         acceptAssistanceRequest,
         rejectAssistanceRequest,
+        progressJobStatus,
+        addJobRepairNote,
+        updateJobRepairNote,
+        removeJobRepairNote,
+        upsertJobMaterial,
+        removeJobMaterial,
+        updateJobCostCharges,
+        completeActiveJob,
+        cancelActiveJob,
+        replyToDemoReview,
       }}
     >
       {children}

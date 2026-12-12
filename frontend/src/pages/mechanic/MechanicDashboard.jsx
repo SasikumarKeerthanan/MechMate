@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useMechanic } from '../../context/MechanicContext';
 import { MECHANIC_AVAILABILITY_OPTIONS } from '../../services/mechanicDemoData';
-import { getMechanicStatusLabel } from '../../utils/mechanicValidation';
+import { formatAsiaColomboDateTime, getMechanicStatusLabel } from '../../utils/mechanicValidation';
 import './MechanicPages.css';
 
 function formatVehicleSnapshot(snap) {
@@ -25,6 +25,7 @@ export default function MechanicDashboard() {
     stats,
   } = useMechanic();
 
+  const [availabilityWarning, setAvailabilityWarning] = useState('');
   const firstName = (user?.name || 'Mechanic').split(' ')[0];
   const currentActiveJob = activeJobs[0] || null;
   const publishedReviews = reviews.filter(
@@ -92,6 +93,11 @@ export default function MechanicDashboard() {
       )}
 
       {/* 1. Welcome & Availability Section */}
+      {availabilityWarning && (
+        <div className="mc-alert mc-alert--warn" role="alert">
+          {availabilityWarning}
+        </div>
+      )}
       <section className="mc-welcome-card">
         <div>
           <h2 className="mc-welcome-title">Welcome back, {firstName}</h2>
@@ -111,7 +117,14 @@ export default function MechanicDashboard() {
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setDemoAvailability(opt.value)}
+                  onClick={() => {
+                    const res = setDemoAvailability(opt.value);
+                    if (res?.error) {
+                      setAvailabilityWarning(res.error);
+                    } else {
+                      setAvailabilityWarning('');
+                    }
+                  }}
                   className={`mc-btn mc-btn--sm ${
                     availability === opt.value ? 'mc-btn--primary' : 'mc-btn--secondary'
                   }`}
@@ -160,7 +173,7 @@ export default function MechanicDashboard() {
           </div>
         </Link>
 
-        <Link to="/mechanic/job-history" className="mc-kpi-card" style={{ '--kpi-accent': '#0d9488', '--kpi-bg': '#f0fdfa' }}>
+        <Link to="/mechanic/job-history?tab=completed" className="mc-kpi-card" style={{ '--kpi-accent': '#0d9488', '--kpi-bg': '#f0fdfa' }}>
           <span className="mc-kpi-bar" />
           <span className="mc-kpi-icon">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -176,7 +189,7 @@ export default function MechanicDashboard() {
           </div>
         </Link>
 
-        <Link to="/mechanic/job-history" className="mc-kpi-card" style={{ '--kpi-accent': '#d97706', '--kpi-bg': '#fffbeb' }}>
+        <Link to="/mechanic/job-history?tab=reviews" className="mc-kpi-card" style={{ '--kpi-accent': '#d97706', '--kpi-bg': '#fffbeb' }}>
           <span className="mc-kpi-bar" />
           <span className="mc-kpi-icon">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -273,7 +286,16 @@ export default function MechanicDashboard() {
             <h3 className="mc-card-title">
               Current Active Job{isDemonstrationMode ? ' (Demo)' : ''}
             </h3>
-            <Link to="/mechanic/active-jobs" className="mc-link">
+            <Link
+              to={
+                currentActiveJob
+                  ? `/mechanic/active-jobs?tab=overview&requestId=${encodeURIComponent(
+                      currentActiveJob.request_id || currentActiveJob.id
+                    )}`
+                  : '/mechanic/active-jobs'
+              }
+              className="mc-link"
+            >
               Open Active Jobs &rarr;
             </Link>
           </div>
@@ -301,7 +323,10 @@ export default function MechanicDashboard() {
                   </div>
                   <div className="mc-list-sub">{currentActiveJob.breakdown_description}</div>
                   <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '4px' }}>
-                    Latest update: {currentActiveJob.updated_at || currentActiveJob.created_at}
+                    Latest update:{' '}
+                    {formatAsiaColomboDateTime(
+                      currentActiveJob.updated_at || currentActiveJob.created_at
+                    )}
                   </div>
                 </div>
               </div>
@@ -351,7 +376,7 @@ export default function MechanicDashboard() {
             <h3 className="mc-card-title">
               Customer Rating Summary{isDemonstrationMode ? ' (Demo)' : ''}
             </h3>
-            <Link to="/mechanic/job-history" className="mc-link">
+            <Link to="/mechanic/job-history?tab=reviews" className="mc-link">
               All Reviews &rarr;
             </Link>
           </div>

@@ -11,6 +11,26 @@ import {
   MECHANIC_TERMINAL_STATUSES,
   normalizeMechanicStatus,
   validateRejectionPayload,
+  validateJobStatusTransition,
+  validateRepairNote,
+  validateRepairMaterial,
+  computeRepairCostSummary,
+  formatLkr,
+  validateJobCompletionPayload,
+  validateJobCancellationPayload,
+  resolveJobByIdentifier,
+  syncAvailabilityAfterJobChange,
+  executeMechanicJobMutation,
+  getCanonicalCompletedJobs,
+  getCanonicalCancelledJobs,
+  filterAndSortHistoricalJobs,
+  validateDateRangeFilter,
+  isTimestampWithinColomboDateRange,
+  computeMechanicRatingDistribution,
+  filterAndSortMechanicReviews,
+  normalizeProviderReply,
+  validateProviderReplyPayload,
+  applyMechanicReviewReply,
 } from '../mechanicValidation.js';
 
 test('Phase 07.1: Mechanic demonstration mode requires both DEV and VITE_ENABLE_MECHANIC_DEMO=true', () => {
@@ -188,4 +208,370 @@ test('Phase 07.2: Rejection reason validation and Asia/Colombo today boundary', 
     false
   );
   assert.equal(isSameAsiaColomboDay(null, new Date()), false);
+});
+
+test('Phase 07.3: Status transition rules enforce canonical progression and block skipping/reversing/terminal/unknown', () => {
+  assert.equal(validateJobStatusTransition('accepted', 'en_route').valid, true);
+  assert.equal(validateJobStatusTransition('en_route', 'arrived').valid, true);
+  assert.equal(validateJobStatusTransition('arrived', 'in_progress').valid, true);
+  assert.equal(validateJobStatusTransition('in_progress', 'completed').valid, true);
+  assert.equal(validateJobStatusTransition('accepted', 'cancelled').valid, true);
+  assert.equal(validateJobStatusTransition('en_route', 'cancelled').valid, true);
+
+  // Disallowed skipping, reversing, post-arrival cancellation, terminal, unknown
+  assert.equal(validateJobStatusTransition('accepted', 'arrived').valid, false);
+  assert.equal(validateJobStatusTransition('accepted', 'completed').valid, false);
+  assert.equal(validateJobStatusTransition('in_progress', 'arrived').valid, false);
+  assert.equal(validateJobStatusTransition('arrived', 'cancelled').valid, false);
+  assert.equal(validateJobStatusTransition('in_progress', 'cancelled').valid, false);
+  assert.equal(validateJobStatusTransition('completed', 'in_progress').valid, false);
+  assert.equal(validateJobStatusTransition('cancelled', 'accepted').valid, false);
+  assert.equal(validateJobStatusTransition('unknown', 'en_route').valid, false);
+});
+
+test('Phase 07.3: Repair notes validation enforces trimmed 5-1000 characters', () => {
+  assert.equal(validateRepairNote('   abc ').valid, false);
+  assert.equal(validateRepairNote('a'.repeat(1001)).valid, false);
+  const ok = validateRepairNote('  Checked radiator hose clamp.  ');
+  assert.equal(ok.valid, true);
+  assert.equal(ok.value, 'Checked radiator hose clamp.');
+});
+
+test('Phase 07.3: Materials validation, integer minor-unit rounding, and estimated vs final cost distinction', () => {
+  assert.equal(validateRepairMaterial({ name: 'A', quantity: 1, unit_price: 100 }).valid, false);
+  assert.equal(validateRepairMaterial({ name: 'Clamp', quantity: 0, unit_price: 100 }).valid, false);
+  assert.equal(validateRepairMaterial({ name: 'Clamp', quantity: 1, unit_price: -5 }).valid, false);
+  assert.equal(validateRepairMaterial({ name: 'Clamp', quantity: 'NaN', unit_price: 10 }).valid, false);
+
+  const m1 = validateRepairMaterial({ name: 'Washer', quantity: 3, unit_price: 0.1 });
+  const m2 = validateRepairMaterial({ name: 'Sealant', quantity: 1, unit_price: 0.2 });
+  assert.equal(m1.valid, true);
+  assert.equal(m1.material.line_total, 0.3);
+
+  const emptyCost = computeRepairCostSummary({});
+  assert.equal(emptyCost.estimatedCost, null);
+  assert.equal(emptyCost.finalCost, null);
+  assert.equal(formatLkr(emptyCost.estimatedCost), 'Unavailable');
+  assert.equal(formatLkr(0), 'LKR 0.00');
+
+  const summary = computeRepairCostSummary({
+    materials: [m1.material, m2.material],
+    labourCharge: 1500,
+    otherCharges: 250,
+    finalPrice: 1700,
+  });
+  assert.equal(summary.materialsSubtotal, 0.5);
+  assert.equal(summary.estimatedCost, 1750.5);
+  assert.equal(summary.finalCost, 1700);
+});
+
+test('Phase 07.3: Completion and cancellation payload validation', () => {
+  assert.equal(validateJobCompletionPayload({ finalSummary: 'Too short', finalCost: 1000 }).valid, false);
+  assert.equal(validateJobCompletionPayload({ finalSummary: 'Replaced hose and tested cooling.', finalCost: -1 }).valid, false);
+  const comp = validateJobCompletionPayload({ finalSummary: 'Replaced hose and tested cooling.', finalCost: 0 });
+  assert.equal(comp.valid, true);
+  assert.equal(comp.finalCost, 0);
+
+  assert.equal(validateJobCancellationPayload({ reason: 'NotAReason' }).valid, false);
+  assert.equal(validateJobCancellationPayload({ reason: 'Other', otherText: 'no' }).valid, false);
+  assert.equal(validateJobCancellationPayload({ reason: 'Unable to attend' }).valid, true);
+});
+
+test('Phase 07.3: Shared state reducer enforces lifecycle, duplicate prevention, availability sync, and canonical IDs', () => {
+  const baseState = {
+    availability: 'available',
+    assistanceRequests: [
+      {
+        id: 'req-1',
+        reference_no: 'MR-1',
+        owner_display_name: 'Demo Owner',
+        vehicle_snapshot: { vehicle_type: 'Car', brand: 'Toyota', model: 'Axio', year: 2016 },
+        breakdown_category: 'Battery',
+        breakdown_description: 'Dead battery',
+        location_summary: 'Nugegoda',
+        status: 'pending',
+        status_history: [{ status: 'pending', timestamp: '2026-12-12T08:00:00+05:30' }],
+        created_at: '2026-12-12T08:00:00+05:30',
+      },
+      {
+        id: 'req-2',
+        reference_no: 'MR-2',
+        status: 'pending',
+        status_history: [],
+      },
+    ],
+    activeJobs: [],
+    completedJobs: [],
+    cancelledJobs: [],
+  };
+
+  // Accept req-1 -> creates active job & switches availability to busy
+  let step = executeMechanicJobMutation(baseState, { type: 'ACCEPT_REQUEST', requestId: 'req-1' }, '2026-12-12T08:05:00+05:30');
+  assert.equal(step.result.success, true);
+  assert.equal(step.state.activeJobs.length, 1);
+  assert.equal(step.state.availability, 'busy');
+  assert.equal(resolveJobByIdentifier(step.state.activeJobs, 'req-1')?.request_id, 'req-1');
+
+  // Single-active-job blocks accepting req-2 and blocks switching availability to available
+  const secondAccept = executeMechanicJobMutation(step.state, { type: 'ACCEPT_REQUEST', requestId: 'req-2' });
+  assert.equal(Boolean(secondAccept.result.error), true);
+  assert.equal(secondAccept.result.activeJobConflict, true);
+
+  const availBlock = executeMechanicJobMutation(step.state, { type: 'SET_AVAILABILITY', availability: 'available' });
+  assert.equal(Boolean(availBlock.result.error), true);
+
+  // Progress accepted -> en_route -> arrived -> in_progress
+  step = executeMechanicJobMutation(step.state, { type: 'PROGRESS_JOB_STATUS', jobId: 'req-1', nextStatus: 'en_route' }, '2026-12-12T08:10:00+05:30');
+  assert.equal(step.result.success, true);
+  step = executeMechanicJobMutation(step.state, { type: 'PROGRESS_JOB_STATUS', jobId: 'req-1', nextStatus: 'arrived' }, '2026-12-12T08:20:00+05:30');
+  assert.equal(step.result.success, true);
+  step = executeMechanicJobMutation(step.state, { type: 'PROGRESS_JOB_STATUS', jobId: 'req-1', nextStatus: 'in_progress' }, '2026-12-12T08:25:00+05:30');
+  assert.equal(step.result.success, true);
+
+  // Add note & material
+  step = executeMechanicJobMutation(step.state, { type: 'ADD_REPAIR_NOTE', jobId: 'req-1', note: 'Jump started and checked alternator.', noteId: 'n1' }, '2026-12-12T08:30:00+05:30');
+  assert.equal(step.result.success, true);
+  step = executeMechanicJobMutation(step.state, { type: 'UPSERT_MATERIAL', jobId: 'req-1', material: { name: 'Battery Terminal', quantity: 2, unit_price: 500 }, materialId: 'm1' });
+  assert.equal(step.result.success, true);
+  assert.equal(step.state.activeJobs[0].estimated_price, 1000);
+
+  // Complete job -> moves to completedJobs, clears activeJobs, restores busy -> available
+  const completedStep = executeMechanicJobMutation(
+    step.state,
+    {
+      type: 'COMPLETE_JOB',
+      jobId: 'req-1',
+      payload: { finalSummary: 'Replaced terminals and verified alternator charging.', finalCost: 2500 },
+    },
+    '2026-12-12T08:45:00+05:30'
+  );
+  assert.equal(completedStep.result.success, true);
+  assert.equal(completedStep.state.activeJobs.length, 0);
+  assert.equal(completedStep.state.completedJobs.length, 1);
+  assert.equal(completedStep.state.completedJobs[0].final_price, 2500);
+  assert.equal(completedStep.state.completedJobs[0].repair_notes.length, 1);
+  assert.equal(completedStep.state.availability, 'available');
+
+  // Duplicate completion prevented
+  const dupComplete = executeMechanicJobMutation(completedStep.state, {
+    type: 'COMPLETE_JOB',
+    jobId: 'req-1',
+    payload: { finalSummary: 'Duplicate attempt', finalCost: 2500 },
+  });
+  assert.equal(Boolean(dupComplete.result.error), true);
+
+  // Intentionally Offline state is preserved after cancellation
+  let offlineState = executeMechanicJobMutation(baseState, { type: 'ACCEPT_REQUEST', requestId: 'req-1' }).state;
+  offlineState = executeMechanicJobMutation(offlineState, { type: 'SET_AVAILABILITY', availability: 'offline' }).state;
+  const cancelledStep = executeMechanicJobMutation(
+    offlineState,
+    { type: 'CANCEL_JOB', jobId: 'req-1', payload: { reason: 'Unexpected personal or equipment problem' } },
+    '2026-12-12T08:12:00+05:30'
+  );
+  assert.equal(cancelledStep.result.success, true);
+  assert.equal(cancelledStep.state.cancelledJobs.length, 1);
+  assert.equal(cancelledStep.state.activeJobs.length, 0);
+  assert.equal(cancelledStep.state.availability, 'offline');
+  assert.equal(syncAvailabilityAfterJobChange('offline', []), 'offline');
+});
+
+test('Phase 07.4: Historical job classification excludes rejected/active/unknown and deduplicates IDs', () => {
+  const mixedCompleted = [
+    { id: 'c1', request_id: 'req-c1', status: 'completed' },
+    { id: 'c1-dup', request_id: 'req-c1', status: 'completed' },
+    { id: 'a1', request_id: 'req-a1', status: 'in_progress' },
+    { id: 'u1', request_id: 'req-u1', status: 'weird' },
+  ];
+  assert.equal(getCanonicalCompletedJobs(mixedCompleted).length, 1);
+
+  const mixedCancelled = [
+    { id: 'x1', request_id: 'req-x1', status: 'cancelled' },
+    { id: 'x1-dup', request_id: 'req-x1', status: 'cancelled' },
+    { id: 'rej1', request_id: 'req-rej1', status: 'rejected' },
+    { id: 'pend1', request_id: 'req-pend1', status: 'pending' },
+  ];
+  const canonicalCancelled = getCanonicalCancelledJobs(mixedCancelled);
+  assert.equal(canonicalCancelled.length, 1);
+  assert.equal(canonicalCancelled[0].request_id, 'req-x1');
+});
+
+test('Phase 07.4: Historical search, Asia/Colombo date range with fractional seconds, and cost sorting', () => {
+  assert.equal(validateDateRangeFilter('2026-12-15', '2026-12-10').valid, false);
+  assert.equal(validateDateRangeFilter('2026-12-10', '2026-12-12').valid, true);
+
+  // Fractional-second timestamp near midnight Asia/Colombo
+  assert.equal(
+    isTimestampWithinColomboDateRange('2026-12-10T23:59:59.987654+05:30', '2026-12-10', '2026-12-10'),
+    true
+  );
+  assert.equal(
+    isTimestampWithinColomboDateRange('2026-12-11T00:00:00.001000+05:30', '2026-12-10', '2026-12-10'),
+    false
+  );
+  assert.equal(isTimestampWithinColomboDateRange(null, '2026-12-10', '2026-12-10'), false);
+
+  const jobs = [
+    {
+      id: 'j1',
+      request_id: 'r1',
+      reference_no: 'JOB-1',
+      status: 'completed',
+      vehicle_snapshot: { vehicle_type: 'Car', brand: 'Toyota', model: 'Axio' },
+      breakdown_category: 'Battery or electrical problem',
+      final_summary: 'Replaced 12V battery',
+      final_price: 0,
+      completed_at: '2026-12-10T10:00:00.250+05:30',
+    },
+    {
+      id: 'j2',
+      request_id: 'r2',
+      reference_no: 'JOB-2',
+      status: 'completed',
+      vehicle_snapshot: { vehicle_type: 'Van', brand: 'Toyota', model: 'KDH' },
+      breakdown_category: 'Overheating',
+      final_summary: 'Hose replacement',
+      final_price: null,
+      completed_at: '2026-12-11T11:00:00+05:30',
+    },
+    {
+      id: 'j3',
+      request_id: 'r3',
+      reference_no: 'JOB-3',
+      status: 'completed',
+      vehicle_snapshot: { vehicle_type: 'Car', brand: 'Honda', model: 'Fit' },
+      breakdown_category: 'Overheating',
+      final_price: 4500,
+      completed_at: '2026-12-09T09:00:00+05:30',
+    },
+  ];
+
+  const searchRes = filterAndSortHistoricalJobs(jobs, { type: 'completed', q: '  axio ' });
+  assert.equal(searchRes.length, 1);
+  assert.equal(searchRes[0].id, 'j1');
+
+  // Cost sorting keeps 0 as lowest numeric cost and unavailable null last
+  const costAsc = filterAndSortHistoricalJobs(jobs, { type: 'completed', sort: 'cost_asc' });
+  assert.deepEqual(
+    costAsc.map((j) => j.id),
+    ['j1', 'j3', 'j2']
+  );
+
+  const costDesc = filterAndSortHistoricalJobs(jobs, { type: 'completed', sort: 'cost_desc' });
+  assert.deepEqual(
+    costDesc.map((j) => j.id),
+    ['j3', 'j1', 'j2']
+  );
+});
+
+test('Phase 07.4: Terminal jobs cannot be mutated via active job reducer', () => {
+  const stateWithOnlyTerminal = {
+    availability: 'available',
+    assistanceRequests: [{ id: 'r1', status: 'completed' }],
+    activeJobs: [],
+    completedJobs: [{ id: 'j1', request_id: 'r1', status: 'completed' }],
+    cancelledJobs: [{ id: 'j2', request_id: 'r2', status: 'cancelled' }],
+  };
+
+  assert.equal(
+    Boolean(executeMechanicJobMutation(stateWithOnlyTerminal, { type: 'PROGRESS_JOB_STATUS', jobId: 'r1', nextStatus: 'in_progress' }).result.error),
+    true
+  );
+  assert.equal(
+    Boolean(executeMechanicJobMutation(stateWithOnlyTerminal, { type: 'ADD_REPAIR_NOTE', jobId: 'r2', note: 'Attempted edit' }).result.error),
+    true
+  );
+});
+
+test('Phase 07.4: Review eligibility, distribution, provider_reply normalization, and demo reply integrity', () => {
+  const reviews = [
+    {
+      id: 'rv1',
+      provider_id: 'mech-1',
+      status: 'published',
+      flagged: false,
+      rating: 5,
+      title: 'Great service',
+      comment: 'Fast arrival',
+      provider_reply: 'Thanks!',
+      created_at: '2026-12-10T10:00:00+05:30',
+    },
+    {
+      id: 'rv2',
+      provider_id: 'mech-1',
+      status: 'published',
+      flagged: false,
+      rating: 4,
+      title: 'Good work',
+      comment: 'Solid repair',
+      provider_reply: { text: 'Glad to help!', replied_at: '2026-12-09T12:00:00+05:30' },
+      created_at: '2026-12-09T10:00:00+05:30',
+    },
+    {
+      id: 'rv-pending',
+      status: 'pending',
+      flagged: false,
+      rating: 1,
+      created_at: '2026-12-09T10:00:00+05:30',
+    },
+    {
+      id: 'rv-flagged',
+      status: 'published',
+      flagged: true,
+      rating: 1,
+      created_at: '2026-12-09T10:00:00+05:30',
+    },
+    {
+      id: 'rv-bad-rating',
+      status: 'published',
+      flagged: false,
+      rating: 4.5,
+      created_at: '2026-12-09T10:00:00+05:30',
+    },
+  ];
+
+  const dist = computeMechanicRatingDistribution(reviews);
+  assert.equal(dist.total, 2);
+  assert.equal(dist.average_rating, 4.5);
+  assert.equal(dist.counts[5], 1);
+  assert.equal(dist.counts[4], 1);
+  assert.equal(dist.percentages[5], 50);
+  assert.equal(dist.percentages[4], 50);
+
+  const emptyDist = computeMechanicRatingDistribution([]);
+  assert.equal(emptyDist.total, 0);
+  assert.equal(emptyDist.average_rating, null);
+  assert.equal(emptyDist.percentages[5], 0);
+
+  // Reply normalization handles string, object, and null without leaking objects
+  assert.equal(normalizeProviderReply('  Hello  ')?.text, 'Hello');
+  assert.equal(normalizeProviderReply({ text: 'Obj reply', replied_at: '2026-12-09T12:00:00+05:30' })?.text, 'Obj reply');
+  assert.equal(normalizeProviderReply(null), null);
+
+  // Filter by reply status
+  assert.equal(filterAndSortMechanicReviews(reviews, { replyStatus: 'replied' }).length, 2);
+
+  // Validation & reply mutation
+  assert.equal(validateProviderReplyPayload('  hi ').valid, false);
+  const unauth = applyMechanicReviewReply(reviews, {
+    reviewId: 'rv1',
+    replyText: 'Unauthorized reply attempt',
+    mechanicProviderId: 'other-mech',
+  });
+  assert.equal(Boolean(unauth.result.error), true);
+
+  const flaggedAttempt = applyMechanicReviewReply(reviews, {
+    reviewId: 'rv-flagged',
+    replyText: 'Cannot reply to flagged review',
+  });
+  assert.equal(Boolean(flaggedAttempt.result.error), true);
+
+  const okReply = applyMechanicReviewReply(
+    reviews,
+    { reviewId: 'rv1', replyText: '  Updated thank you note!  ', mechanicProviderId: 'mech-1' },
+    '2026-12-12T10:00:00+05:30'
+  );
+  assert.equal(okReply.result.success, true);
+  assert.equal(okReply.result.isEdit, true);
+  assert.equal(okReply.reviews.length, reviews.length);
+  assert.equal(okReply.reviews[0].provider_reply.text, 'Updated thank you note!');
 });

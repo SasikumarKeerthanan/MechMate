@@ -64,6 +64,8 @@ import { MechanicProvider }    from './context/MechanicContext';
 import MechanicLayout          from './layouts/MechanicLayout/MechanicLayout';
 import MechanicDashboard              from './pages/mechanic/MechanicDashboard';
 import MechanicAssistanceRequestsPage from './pages/mechanic/MechanicAssistanceRequestsPage';
+import MechanicActiveJobsPage         from './pages/mechanic/MechanicActiveJobsPage';
+import MechanicJobHistoryPage         from './pages/mechanic/MechanicJobHistoryPage';
 import MechanicPlaceholderPage        from './pages/mechanic/MechanicPlaceholderPage';
 
 /** Wraps an admin page inside the shared layout */
@@ -183,25 +185,11 @@ export default function App() {
               />
               <Route
                 path="/mechanic/active-jobs"
-                element={
-                  <MechanicPlaceholderPage
-                    title="Active Jobs"
-                    phase="Phase 07.3"
-                    description="Manage accepted roadside jobs, review navigation placeholders, and track repair progress."
-                    plannedSections={['Job Overview', 'Navigation', 'Repair Progress']}
-                  />
-                }
+                element={<MechanicActiveJobsPage />}
               />
               <Route
                 path="/mechanic/job-history"
-                element={
-                  <MechanicPlaceholderPage
-                    title="Job History & Reviews"
-                    phase="Phase 07.4"
-                    description="Browse completed jobs, cancelled jobs, and customer ratings & reviews."
-                    plannedSections={['Completed Jobs', 'Cancelled Jobs', 'Customer Reviews']}
-                  />
-                }
+                element={<MechanicJobHistoryPage />}
               />
               <Route
                 path="/mechanic/profile-settings"

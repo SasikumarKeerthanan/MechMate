@@ -3,8 +3,8 @@
 ## 1. Phase 07 Development Plan
 - **07.1 (Complete)**: Mechanic layout, sidebar, header, protected routing, demonstration context, and Dashboard.
 - **07.2 (Complete)**: Assistance Requests (`New Requests`, `Request Details`, search/filters/sorting, demonstration acceptance/rejection modals, single-active-job policy, and approved Mechanic login redirect fix).
-- **07.3 (Pending)**: Active Jobs (`Job Overview`, `Navigation`, `Repair Progress`).
-- **07.4 (Pending)**: Job History & Reviews (`Completed Jobs`, `Cancelled Jobs`, `Customer Reviews`).
+- **07.3 (Complete)**: Active Jobs (`Job Overview`, `Navigation`, `Repair Progress`, canonical request/job state machine, repair notes, materials & LKR cost preparation, completion & cancellation modals, availability sync, and Dashboard integration).
+- **07.4 (Complete)**: Job History & Reviews (`Completed Jobs`, `Cancelled Jobs`, `Customer Reviews`, `HistoricalJobDetailsModal`, `Asia/Colombo` date filtering, rating distribution, normalized `provider_reply` display, and demonstration-only review replies).
 - **07.5 (Pending)**: My Profile & Settings and Help & Support.
 - **07.6 (Pending)**: Complete Mechanic frontend integration and verification.
 
@@ -13,8 +13,8 @@
 |---|---|---|---|
 | MC01 | Dashboard | `/mechanic/dashboard` | Implemented (`MechanicDashboard.jsx`) |
 | MC02 | Assistance Requests | `/mechanic/assistance-requests` | Implemented (`MechanicAssistanceRequestsPage.jsx`) |
-| MC03 | Active Jobs | `/mechanic/active-jobs` | Phase 07.3 placeholder (`MechanicPlaceholderPage`) |
-| MC04 | Job History & Reviews | `/mechanic/job-history` | Phase 07.4 placeholder (`MechanicPlaceholderPage`) |
+| MC03 | Active Jobs | `/mechanic/active-jobs` | Implemented (`MechanicActiveJobsPage.jsx` + `ActiveJobOverviewTab`, `ActiveJobNavigationTab`, `ActiveJobProgressTab`, `CompleteJobModal`, `CancelJobModal`) |
+| MC04 | Job History & Reviews | `/mechanic/job-history` | Implemented (`MechanicJobHistoryPage.jsx` + `CustomerReviewsTab`, `HistoricalJobDetailsModal`) |
 | MC05 | My Profile & Settings | `/mechanic/profile-settings` | Phase 07.5 placeholder (`MechanicPlaceholderPage`) |
 | MC06 | Help & Support | `/mechanic/help-support` | Phase 07.5 placeholder (`MechanicPlaceholderPage`) |
 
@@ -53,3 +53,41 @@
 | MC-25 | Genuine acceptance & rejection transaction requirements | Deferred to Phase 08 / 17 | Backend Firestore transaction enforcement assigned to Phase 08 / 17 | Phase 08 / 17 |
 | MC-26 | Assistance Requests browser & responsive verification | Pending manual verification | 1440px/1024px/768px/390px visual & interactive browser QA pending | Manual QA |
 | MC-27 | Approved & verified Mechanic redirected to provider status | Resolved and verified | User confirmed approved Mechanic login & `/mechanic/dashboard` access after aligning Firestore `approval_status`. Permanent fix: `FirebaseProviderService` atomically syncs `status` + `approval_status` across `providers`, `shops`, `service_centres`, and `users`; `PortalStatusPage` displays `approval_status` & calls `refreshSessionUser()`; temporary `[MC-27]` diagnostics removed | Phase 07.2 |
+| MC-28 | Canonical active job identity and request linkage | Passed automated unit tests | `resolveJobByIdentifier` and `executeMechanicJobMutation` preserve `request_id` across Requests, Active Jobs, Dashboard, Notifications, and Job History | Phase 07.3 |
+| MC-29 | Job status transition integrity | Passed automated unit tests | `validateJobStatusTransition` enforces `accepted -> en_route -> arrived -> in_progress -> completed`, blocks skipping, reversing, terminal, and unknown states | Phase 07.3 |
+| MC-30 | Status history and timestamp consistency | Verified by source inspection | Appends `{ status, previous_status, timestamp, actor_role }` without fabricating missing timestamps; displays times in `Asia/Colombo` | Phase 07.3 |
+| MC-31 | Repair notes validation | Passed automated unit tests | `validateRepairNote` enforces trimmed 5–1000 characters; disabled for terminal jobs | Phase 07.3 |
+| MC-32 | Materials and repair cost accuracy | Passed automated unit tests | `validateRepairMaterial` & `computeRepairCostSummary` use integer minor units (cents), distinguish `Unavailable` vs `LKR 0.00`, and separate Estimated vs Final cost | Phase 07.3 |
+| MC-33 | Completion workflow integrity | Passed automated unit tests | `CompleteJobModal` + `COMPLETE_JOB` require `in_progress`, 10–1000 char summary, valid cost, and prevent duplicate completion | Phase 07.3 |
+| MC-34 | Cancellation policy and reason validation | Passed automated unit tests | `CancelJobModal` + `CANCEL_JOB` restrict cancellation to pre-arrival (`accepted`, `en_route`) with predefined reasons + 5–500 char `Other` explanation | Phase 07.3 |
+| MC-35 | Terminal job history preservation | Passed automated unit tests | Completed and cancelled records retain full vehicle snapshot, notes, materials, costs, and status history for Phase 07.4 | Phase 07.3 / 07.4 |
+| MC-36 | Mechanic availability synchronisation | Passed automated unit tests | `syncAvailabilityAfterJobChange` sets `busy` on active job, blocks switching to `available` while active, restores `busy -> available` on close, preserves `offline` | Phase 07.3 / 08 |
+| MC-37 | Dashboard job state synchronisation | Verified by source inspection | `MechanicDashboard` derives counts, active job card, and recent activity feed directly from shared `MechanicContext` state | Phase 07.3 |
+| MC-38 | Navigation and location integration limitations | Verified by source inspection | `ActiveJobNavigationTab` displays honest Phase 16 Maps & Phase 17 GPS tracking placeholders without fake ETA/distance | Phase 16 / 17 |
+| MC-39 | Active Jobs browser and responsive verification | Pending manual verification | Interactive browser testing across `1440px`, `1024px`, `768px`, and `390px` viewports pending | Manual QA |
+| MC-40 | Genuine job persistence and transactional progression requirements | Deferred to Phase 08 / 17 | No Mechanic job APIs or Firestore writes added in Phase 07.3; server-side Firestore transactions scheduled for Phase 08 & 17 | Phase 08 / 17 |
+| MC-41 | Completed job history classification | Passed automated unit tests | `getCanonicalCompletedJobs` filters to `completed` and deduplicates by `request_id \|\| id` | Phase 07.4 |
+| MC-42 | Cancelled job and rejected request distinction | Passed automated unit tests | `getCanonicalCancelledJobs` excludes `rejected`, `pending`, active, and `unknown` records | Phase 07.4 |
+| MC-43 | Historical job search and date filtering | Passed automated unit tests | `filterAndSortHistoricalJobs` supports case-insensitive search, `Asia/Colombo` inclusive/exclusive day boundaries with fractional seconds, and `cost_asc`/`cost_desc` | Phase 07.4 |
+| MC-44 | Historical repair snapshot preservation | Verified by source inspection | `HistoricalJobDetailsModal` renders stored vehicle snapshot, notes, materials, and `status_history` read-only | Phase 07.4 |
+| MC-45 | Historical repair cost accuracy | Passed automated unit tests | Reuses cent-based `computeRepairCostSummary`; keeps `LKR 0.00` distinct from `Unavailable` and Estimated vs Final vs Payment Status | Phase 07.4 |
+| MC-46 | Terminal record mutation protection | Passed automated unit tests | `executeMechanicJobMutation` rejects mutations on completed/cancelled records; Job History UI is strictly read-only | Phase 07.4 / 08 |
+| MC-47 | Customer review eligibility and rating consistency | Passed automated unit tests | Excludes pending, flagged, removed, and non-integer/out-of-range ratings; shows `Not Rated` when 0 eligible reviews exist | Phase 07.4 |
+| MC-48 | Rating distribution accuracy | Passed automated unit tests | `computeMechanicRatingDistribution` calculates 5★–1★ counts & percentages with zero-division protection | Phase 07.4 |
+| MC-49 | Provider reply normalisation | Passed automated unit tests | `normalizeProviderReply` normalises string, object, and null replies so raw objects never render as React children | Phase 07.4 |
+| MC-50 | Demonstration provider reply integrity | Passed automated unit tests | `applyMechanicReviewReply` enforces 5–1000 char text, eligible published status, single-reply-per-review, and ownership checks in demo mode only | Phase 07.4 / 18 |
+| MC-51 | Historical job and review navigation | Verified by source inspection | Supports `?tab=completed\|cancelled\|reviews`, `&requestId=<id>`, `&reviewId=<id>`, and cross-links between Completed Jobs and Reviews | Phase 07.4 |
+| MC-52 | Dashboard history synchronisation | Verified by source inspection | `MechanicContext` derives `completedJobsCount`, `cancelledJobsCount`, and `ratingSummary` from canonical shared state | Phase 07.4 |
+| MC-53 | Genuine history and review backend requirements | Deferred to Phase 08 / 18 | No Mechanic history or review reply APIs added in Phase 07.4; backend persistence assigned to Phase 08 & Phase 18 | Phase 08 / 18 |
+| MC-54 | Job History & Reviews browser and responsive verification | Pending manual verification | Interactive browser QA across `1440px`, `1024px`, `768px`, and `390px` viewports pending | Manual QA |
+
+## 5. Phase 07.3 Active Jobs Contracts & Policies
+- **Route & Query Parameters**: `/mechanic/active-jobs` supports `?tab=overview`, `?tab=navigation&requestId=<id>`, and `?tab=progress&requestId=<id>` (and accepts `jobId` via `resolveJobByIdentifier`). URL parameters never trigger automatic status transitions; terminal records open in read-only mode with a link to `/mechanic/job-history`.
+- **Pre-Arrival Cancellation Policy**: Ordinary mechanic cancellation is permitted only in `accepted` or `en_route`. Once `arrived` or `in_progress`, cancellation is disabled in the UI and state reducer with an explanation directing the mechanic to complete the repair or contact support.
+- **Availability Synchronisation Policy**: Accepting a request transitions `available` -> `busy` (while preserving `offline`). While an active job exists, `available` cannot be selected. Completing or cancelling the last active job transitions `busy` -> `available` without overriding an intentionally `offline` state.
+- **Customer Privacy & Maps Boundaries**: Customer phone numbers are display-only demo fixtures (no `tel:` links); Google Maps APIs, device geolocation, shop inventory deductions, invoicing, and payments remain disabled until Phases 08, 16, 17, and 18.
+
+## 6. Phase 07.4 Job History & Reviews Contracts & Policies
+- **Route & Query Parameters**: `/mechanic/job-history` supports `?tab=completed`, `?tab=cancelled`, `?tab=reviews`, `&requestId=<id>`, and `&reviewId=<id>` without mutating records via URL navigation.
+- **Provider Reply Policy**: One demonstration-only provider reply per eligible published review (`5–1000` trimmed characters). Existing replies may be edited in demonstration mode (`updated_at` updated while preserving `replied_at`) without creating duplicate replies, deleting replies unrestrictedly, or altering customer ratings/moderation fields.
+- **Date Filtering & Cost Sorting**: `completed_at` and `cancelled_at` are evaluated in `Asia/Colombo` calendar-day boundaries (inclusive `From Date` and `To Date`, supporting fractional-second ISO timestamps); missing timestamps are never fabricated. Final-cost sorting (`cost_asc`/`cost_desc`) applies only to Completed Jobs and ranks `LKR 0.00` numerically while placing `Unavailable` (`null`) last.
