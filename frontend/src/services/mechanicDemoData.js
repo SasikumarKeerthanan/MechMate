@@ -346,3 +346,96 @@ export const DEMO_MECHANIC_NOTIFICATIONS = [
     created_at: '2026-12-12T08:40:00+05:30',
   },
 ];
+
+export const DEMO_MECHANIC_PROFILE_STATE = {
+  personal: {
+    full_name: 'Roshan Perera (Demo)',
+    phone: '0771234567',
+    address: '42 High Level Road, Nugegoda',
+    district: 'Colombo',
+    city: 'Nugegoda',
+    postal_code: '10250',
+  },
+  professional: {
+    professional_title: 'Senior Roadside & Auto-Electrical Mechanic (Demo)',
+    experience_years: 8,
+    bio: 'Mobile roadside mechanic specialising in 12V battery systems, starter/alternator faults, brake repairs, and passenger vehicle breakdowns.',
+    qualifications: 'NVQ Level 4 Automobile Mechanic (Self-Declared Demo)',
+  },
+  skills: [
+    'Battery and starting systems',
+    'Electrical systems',
+    'Brake systems',
+    'Cooling systems',
+    'Roadside assistance',
+  ],
+  supported_vehicle_types: ['Car', 'SUV', 'Van', 'Three-Wheeler'],
+  supported_breakdown_categories: [
+    'Battery or electrical problem',
+    'Engine or starting problem',
+    'Flat tyre or wheel problem',
+    'Overheating',
+    'Brake or steering issue',
+  ],
+  working_hours: [
+    { day: 'Monday', enabled: true, open_time: '08:00', close_time: '19:00' },
+    { day: 'Tuesday', enabled: true, open_time: '08:00', close_time: '19:00' },
+    { day: 'Wednesday', enabled: true, open_time: '08:00', close_time: '19:00' },
+    { day: 'Thursday', enabled: true, open_time: '08:00', close_time: '19:00' },
+    { day: 'Friday', enabled: true, open_time: '08:00', close_time: '19:00' },
+    { day: 'Saturday', enabled: true, open_time: '08:30', close_time: '17:00' },
+    { day: 'Sunday', enabled: false, open_time: '', close_time: '' },
+  ],
+  service_area: {
+    primary_district: 'Colombo',
+    primary_city: 'Nugegoda',
+    additional_areas: ['Maharagama', 'Kohuwala', 'Nawala', 'Kirulapone'],
+    service_radius_km: 15,
+  },
+};
+
+export const DEMO_MECHANIC_SUPPORT_TICKETS = [
+  {
+    id: 'demo-mtkt-101',
+    reference_no: 'MC-TKT-101',
+    subject: 'Question about updating supported vehicle categories',
+    category: 'Profile & Availability',
+    priority: 'Medium',
+    message:
+      'I recently completed hybrid safety training and would like to know how to add Electric-Hybrid support once live profile verification is active.',
+    status: 'awaiting_response',
+    messages: [
+      {
+        id: 'demo-tmsg-1',
+        sender_role: 'Support',
+        message:
+          'Demonstration Support Fixture: Verified qualification updates will be reviewed through the Phase 08 provider document workflow.',
+        created_at: '2026-12-11T10:30:00+05:30',
+      },
+    ],
+    created_at: '2026-12-11T09:15:00+05:30',
+    updated_at: '2026-12-11T10:30:00+05:30',
+    closed_at: null,
+  },
+  {
+    id: 'demo-mtkt-102',
+    reference_no: 'MC-TKT-102',
+    subject: 'Clarification on pre-arrival job cancellation policy',
+    category: 'Active Jobs',
+    priority: 'Low',
+    message: 'Confirmed that jobs can be cancelled before Arrived status in demonstration mode.',
+    status: 'resolved',
+    messages: [
+      {
+        id: 'demo-tmsg-2',
+        sender_role: 'Support',
+        message:
+          'Demonstration Support Fixture: Pre-arrival cancellation is supported in Accepted and Mechanic En Route stages.',
+        created_at: '2026-12-09T15:00:00+05:30',
+      },
+    ],
+    created_at: '2026-12-09T14:20:00+05:30',
+    updated_at: '2026-12-09T15:00:00+05:30',
+    closed_at: null,
+  },
+];

@@ -31,6 +31,19 @@ import {
   normalizeProviderReply,
   validateProviderReplyPayload,
   applyMechanicReviewReply,
+  validateMechanicPersonalProfile,
+  validateMechanicProfileImageFile,
+  validateMechanicProfessionalProfile,
+  validateMechanicSkillsAndVehicles,
+  validateWorkingHoursSchedule,
+  validateServiceAreaConfig,
+  validatePasswordChangeInputs,
+  computeSupportTicketSummary,
+  validateSupportTicketCreate,
+  filterAndSortSupportTickets,
+  executeSupportTicketMutation,
+  filterMechanicFaqs,
+  DAYS_OF_WEEK,
 } from '../mechanicValidation.js';
 
 test('Phase 07.1: Mechanic demonstration mode requires both DEV and VITE_ENABLE_MECHANIC_DEMO=true', () => {
@@ -574,4 +587,269 @@ test('Phase 07.4: Review eligibility, distribution, provider_reply normalization
   assert.equal(okReply.result.isEdit, true);
   assert.equal(okReply.reviews.length, reviews.length);
   assert.equal(okReply.reviews[0].provider_reply.text, 'Updated thank you note!');
+});
+
+test('Phase 07.5: Personal, image, professional, and skills/vehicles validation', () => {
+  assert.equal(validateMechanicPersonalProfile({ full_name: 'A', phone: '123' }).valid, false);
+  assert.equal(
+    validateMechanicPersonalProfile({
+      full_name: 'Roshan Perera',
+      phone: '077 123 4567',
+      postal_code: '123',
+    }).valid,
+    false
+  );
+  const okPers = validateMechanicPersonalProfile({
+    full_name: '  Roshan Perera  ',
+    phone: '+94 771234567',
+    district: 'Colombo',
+    city: 'Nugegoda',
+    postal_code: '00500',
+  });
+  assert.equal(okPers.valid, true);
+  assert.equal(okPers.cleaned.phone, '+94771234567');
+  assert.equal(okPers.cleaned.postal_code, '00500');
+
+  assert.equal(validateMechanicProfileImageFile({ type: 'image/gif', size: 1024 }).valid, false);
+  assert.equal(
+    validateMechanicProfileImageFile({ type: 'image/jpeg', size: 3 * 1024 * 1024 }).valid,
+    false
+  );
+  assert.equal(validateMechanicProfileImageFile({ type: 'image/webp', size: 50000 }).valid, true);
+
+  assert.equal(
+    validateMechanicProfessionalProfile({ professional_title: 'OK', experience_years: -1 }).valid,
+    false
+  );
+  assert.equal(
+    validateMechanicProfessionalProfile({ professional_title: 'Auto Mechanic', experience_years: '4.5' }).valid,
+    false
+  );
+  assert.equal(
+    validateMechanicProfessionalProfile({ professional_title: 'Auto Mechanic', experience_years: 6 }).valid,
+    true
+  );
+
+  assert.equal(validateMechanicSkillsAndVehicles({ skills: [], vehicleTypes: ['Car'] }).valid, false);
+  const okSkills = validateMechanicSkillsAndVehicles({
+    skills: ['Brake systems', 'Brake systems', 'InvalidSkill'],
+    vehicleTypes: ['Car', 'Van', 'InvalidVehicle'],
+  });
+  assert.equal(okSkills.valid, true);
+  assert.deepEqual(okSkills.cleaned.skills, ['Brake systems']);
+  assert.deepEqual(okSkills.cleaned.vehicleTypes, ['Car', 'Van']);
+});
+
+test('Phase 07.5: Working hours, overnight rejection, service areas, and password validation', () => {
+  const validSchedule = DAYS_OF_WEEK.map((day) =>
+    day === 'Sunday'
+      ? { day, enabled: false, open_time: '', close_time: '' }
+      : { day, enabled: true, open_time: '08:00', close_time: '18:00' }
+  );
+  assert.equal(validateWorkingHoursSchedule(validSchedule).valid, true);
+
+  const overnightSchedule = validSchedule.map((d) =>
+    d.day === 'Friday' ? { ...d, open_time: '20:00', close_time: '04:00' } : d
+  );
+  assert.equal(validateWorkingHoursSchedule(overnightSchedule).valid, false);
+
+  assert.equal(
+    validateServiceAreaConfig({
+      primary_district: 'Colombo',
+      primary_city: 'Nugegoda',
+      additional_areas: ['Kohuwala', 'kohuwala'],
+      service_radius_km: 15,
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateServiceAreaConfig({
+      primary_district: 'Colombo',
+      primary_city: 'Nugegoda',
+      additional_areas: ['Kohuwala', 'Maharagama'],
+      service_radius_km: 25,
+    }).valid,
+    true
+  );
+
+  assert.equal(
+    validatePasswordChangeInputs({
+      currentPassword: 'Password1',
+      newPassword: 'Password1',
+      confirmPassword: 'Password1',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validatePasswordChangeInputs({
+      currentPassword: 'Password1',
+      newPassword: 'Password2',
+      confirmPassword: 'Password3',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validatePasswordChangeInputs({
+      currentPassword: 'Password1',
+      newPassword: 'Password2',
+      confirmPassword: 'Password2',
+    }).valid,
+    true
+  );
+});
+
+test('Phase 07.5: Support ticket lifecycle, account isolation, summary counts, and FAQ search', () => {
+  let tickets = [];
+  const create1 = executeSupportTicketMutation(
+    tickets,
+    {
+      type: 'CREATE_TICKET',
+      ticketId: 't1',
+      referenceNo: 'MC-TKT-1',
+      payload: {
+        subject: 'Cannot switch availability',
+        category: 'Profile & Availability',
+        priority: 'Medium',
+        description: 'Testing single-active-job availability lock.',
+      },
+    },
+    'mech-user-1',
+    '2026-12-12T10:00:00+05:30'
+  );
+  assert.equal(create1.result.success, true);
+  tickets = create1.tickets;
+
+  // Duplicate submission blocked
+  const dup = executeSupportTicketMutation(
+    tickets,
+    {
+      type: 'CREATE_TICKET',
+      payload: {
+        subject: 'Cannot switch availability',
+        category: 'Profile & Availability',
+        priority: 'Medium',
+        description: 'Testing single-active-job availability lock.',
+      },
+    },
+    'mech-user-1'
+  );
+  assert.equal(Boolean(dup.result.error), true);
+
+  // Cross-account reply blocked
+  const crossReply = executeSupportTicketMutation(
+    tickets,
+    { type: 'REPLY_TICKET', ticketId: 't1', message: 'Unauthorized reply' },
+    'mech-user-2'
+  );
+  assert.equal(Boolean(crossReply.result.error), true);
+
+  // Valid reply
+  const okReply = executeSupportTicketMutation(
+    tickets,
+    { type: 'REPLY_TICKET', ticketId: 't1', message: 'Adding extra details here.', messageId: 'm1' },
+    'mech-user-1',
+    '2026-12-12T10:05:00+05:30'
+  );
+  assert.equal(okReply.result.success, true);
+  tickets = okReply.tickets;
+
+  // Close ticket & verify duplicate closure + post-close reply rejection
+  const closed = executeSupportTicketMutation(
+    tickets,
+    { type: 'CLOSE_TICKET', ticketId: 't1' },
+    'mech-user-1',
+    '2026-12-12T10:10:00+05:30'
+  );
+  assert.equal(closed.result.success, true);
+  tickets = closed.tickets;
+
+  assert.equal(
+    Boolean(executeSupportTicketMutation(tickets, { type: 'CLOSE_TICKET', ticketId: 't1' }, 'mech-user-1').result.error),
+    true
+  );
+  assert.equal(
+    Boolean(executeSupportTicketMutation(tickets, { type: 'REPLY_TICKET', ticketId: 't1', message: 'Late reply' }, 'mech-user-1').result.error),
+    true
+  );
+
+  // Closed tickets are NOT counted as resolved
+  const summary = computeSupportTicketSummary(tickets);
+  assert.equal(summary.total, 1);
+  assert.equal(summary.closed, 1);
+  assert.equal(summary.resolved, 0);
+
+  assert.equal(filterAndSortSupportTickets(tickets, { q: 'availability' }).length, 1);
+  assert.equal(filterMechanicFaqs(undefined, { q: 'google maps' }).length >= 1, true);
+  assert.equal(filterMechanicFaqs(undefined, { q: 'nonexistent_xyz_keyword' }).length, 0);
+});
+
+test('Phase 07.6: Cross-role route isolation, ambiguous identifier rejection, and monetary NaN/Infinity guards', () => {
+  for (const deniedRole of ['Vehicle Owner', 'Shop Owner', 'Service Centre Owner', 'Administrator']) {
+    assert.equal(
+      canEvaluateMechanicRouteAccess({
+        isAuthenticated: true,
+        role: deniedRole,
+        emailVerified: true,
+        status: 'approved',
+        approvalStatus: 'approved',
+      }).allowed,
+      false
+    );
+  }
+
+  for (const restrictedStatus of ['pending', 'rejected', 'suspended', 'inactive', 'blocked']) {
+    assert.equal(
+      canEvaluateMechanicRouteAccess({
+        isAuthenticated: true,
+        role: 'Mechanic',
+        emailVerified: true,
+        status: restrictedStatus,
+        approvalStatus: 'approved',
+      }).allowed,
+      false
+    );
+  }
+
+  // Ambiguous duplicate request_id returns null rather than silently picking one
+  const ambiguousList = [
+    { id: 'job-a', request_id: 'req-dup', status: 'completed' },
+    { id: 'job-b', request_id: 'req-dup', status: 'completed' },
+  ];
+  assert.equal(resolveJobByIdentifier(ambiguousList, 'req-dup'), null);
+
+  // Conflicting id collision across distinct request_ids is rejected
+  const conflictingIdList = [
+    { id: 'shared-id', request_id: 'req-1', status: 'completed' },
+    { id: 'shared-id', request_id: 'req-2', status: 'completed' },
+  ];
+  assert.equal(getCanonicalCompletedJobs(conflictingIdList).length, 1);
+
+  // Infinity & NaN rejected in cost updates
+  const activeState = {
+    availability: 'busy',
+    assistanceRequests: [],
+    activeJobs: [{ id: 'j1', request_id: 'r1', status: 'in_progress', materials: [] }],
+    completedJobs: [],
+    cancelledJobs: [],
+  };
+  assert.equal(
+    Boolean(
+      executeMechanicJobMutation(activeState, {
+        type: 'UPDATE_COST_CHARGES',
+        jobId: 'r1',
+        labourCharge: Infinity,
+      }).result.error
+    ),
+    true
+  );
+  assert.equal(
+    Boolean(
+      executeMechanicJobMutation(activeState, {
+        type: 'UPDATE_COST_CHARGES',
+        jobId: 'r1',
+        otherCharges: Number.NaN,
+      }).result.error
+    ),
+    true
+  );
 });

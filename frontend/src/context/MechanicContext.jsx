@@ -7,12 +7,15 @@ import {
   DEMO_COMPLETED_JOBS,
   DEMO_MECHANIC_NOTIFICATIONS,
   DEMO_MECHANIC_PROFILE,
+  DEMO_MECHANIC_PROFILE_STATE,
   DEMO_MECHANIC_REVIEWS,
+  DEMO_MECHANIC_SUPPORT_TICKETS,
 } from '../services/mechanicDemoData';
 import {
   applyMechanicReviewReply,
   computeMechanicRatingSummary,
   executeMechanicJobMutation,
+  executeSupportTicketMutation,
   getCanonicalCancelledJobs,
   getCanonicalCompletedJobs,
   isMechanicDemoModeEnabled,
@@ -20,7 +23,13 @@ import {
   MECHANIC_ACTIVE_STATUSES,
   normalizeMechanicStatus,
   syncAvailabilityAfterJobChange,
+  validateMechanicPersonalProfile,
+  validateMechanicProfessionalProfile,
+  validateMechanicProfileImageFile,
+  validateMechanicSkillsAndVehicles,
   validateRejectionPayload,
+  validateServiceAreaConfig,
+  validateWorkingHoursSchedule,
 } from '../utils/mechanicValidation';
 
 const MechanicContext = createContext(null);
@@ -66,18 +75,74 @@ export function MechanicProvider({ children }) {
   const [profilePreview, setProfilePreview] = useState(() =>
     DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE : null
   );
-  const [supportTickets, setSupportTickets] = useState([]);
+  const [personalProfile, setPersonalProfile] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.personal : null
+  );
+  const [professionalProfile, setProfessionalProfile] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.professional : null
+  );
+  const [supportedSkills, setSupportedSkills] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.skills : []
+  );
+  const [supportedVehicleTypes, setSupportedVehicleTypes] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.supported_vehicle_types : []
+  );
+  const [supportedBreakdownCategories, setSupportedBreakdownCategories] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.supported_breakdown_categories : []
+  );
+  const [workingHours, setWorkingHours] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.working_hours : []
+  );
+  const [serviceArea, setServiceArea] = useState(() =>
+    DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.service_area : null
+  );
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState(null);
+  const profileAvatarRef = useRef(null);
+  const [supportTickets, setSupportTickets] = useState(() =>
+    DEMO_MODE_ENABLED
+      ? DEMO_MECHANIC_SUPPORT_TICKETS.map((t) => ({ ...t, owner_session_key: sessionKey }))
+      : []
+  );
 
   // Clear and re-isolate account-scoped state on account switch or logout
   useEffect(() => {
+    if (profileAvatarRef.current) {
+      URL.revokeObjectURL(profileAvatarRef.current);
+      profileAvatarRef.current = null;
+    }
     const fresh = buildInitialJobState();
     jobStateRef.current = fresh;
     setJobState(fresh);
     setReviews(DEMO_MODE_ENABLED ? DEMO_MECHANIC_REVIEWS : []);
     setNotifications(DEMO_MODE_ENABLED ? DEMO_MECHANIC_NOTIFICATIONS : []);
     setProfilePreview(DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE : null);
-    setSupportTickets([]);
+    setPersonalProfile(DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.personal : null);
+    setProfessionalProfile(DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.professional : null);
+    setSupportedSkills(DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.skills : []);
+    setSupportedVehicleTypes(
+      DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.supported_vehicle_types : []
+    );
+    setSupportedBreakdownCategories(
+      DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.supported_breakdown_categories : []
+    );
+    setWorkingHours(DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.working_hours : []);
+    setServiceArea(DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.service_area : null);
+    setProfileAvatarUrl(null);
+    setSupportTickets(
+      DEMO_MODE_ENABLED
+        ? DEMO_MECHANIC_SUPPORT_TICKETS.map((t) => ({ ...t, owner_session_key: sessionKey }))
+        : []
+    );
   }, [sessionKey]);
+
+  useEffect(() => {
+    return () => {
+      if (profileAvatarRef.current) {
+        URL.revokeObjectURL(profileAvatarRef.current);
+        profileAvatarRef.current = null;
+      }
+    };
+  }, []);
 
   const runJobMutation = useCallback((action, pendingMessage) => {
     if (!DEMO_MODE_ENABLED) {
@@ -268,6 +333,145 @@ export function MechanicProvider({ children }) {
     return actionResult || { error: 'Unable to update demonstration review reply.' };
   }, []);
 
+  const updateDemoPersonalProfile = useCallback((values) => {
+    if (!DEMO_MODE_ENABLED) {
+      return { error: 'Live mechanic profile updates are scheduled for Phase 08.' };
+    }
+    const check = validateMechanicPersonalProfile(values);
+    if (!check.valid) return { error: 'Please fix the highlighted profile errors.', errors: check.errors };
+    setPersonalProfile(check.cleaned);
+    return { success: true, profile: check.cleaned };
+  }, []);
+
+  const setDemoProfileAvatar = useCallback((file) => {
+    if (!DEMO_MODE_ENABLED) {
+      return { error: 'Live profile image uploads are scheduled for Phase 08.' };
+    }
+    const check = validateMechanicProfileImageFile(file);
+    if (!check.valid) return { error: check.error };
+    const nextUrl = URL.createObjectURL(file);
+    if (profileAvatarRef.current) {
+      URL.revokeObjectURL(profileAvatarRef.current);
+    }
+    profileAvatarRef.current = nextUrl;
+    setProfileAvatarUrl(nextUrl);
+    return { success: true, url: nextUrl };
+  }, []);
+
+  const removeDemoProfileAvatar = useCallback(() => {
+    if (!DEMO_MODE_ENABLED) {
+      return { error: 'Live profile image removal is scheduled for Phase 08.' };
+    }
+    if (profileAvatarRef.current) {
+      URL.revokeObjectURL(profileAvatarRef.current);
+      profileAvatarRef.current = null;
+    }
+    setProfileAvatarUrl(null);
+    return { success: true };
+  }, []);
+
+  const updateDemoProfessionalProfile = useCallback((values) => {
+    if (!DEMO_MODE_ENABLED) {
+      return { error: 'Live professional profile updates are scheduled for Phase 08.' };
+    }
+    const check = validateMechanicProfessionalProfile(values);
+    if (!check.valid) return { error: 'Please fix the highlighted professional details.', errors: check.errors };
+    setProfessionalProfile(check.cleaned);
+    return { success: true, professional: check.cleaned };
+  }, []);
+
+  const updateDemoSkillsAndVehicles = useCallback((values) => {
+    if (!DEMO_MODE_ENABLED) {
+      return { error: 'Live skill and vehicle updates are scheduled for Phase 08.' };
+    }
+    const check = validateMechanicSkillsAndVehicles(values);
+    if (!check.valid) return { error: check.error };
+    setSupportedSkills(check.cleaned.skills);
+    setSupportedVehicleTypes(check.cleaned.vehicleTypes);
+    setSupportedBreakdownCategories(check.cleaned.breakdownCategories);
+    return { success: true, ...check.cleaned };
+  }, []);
+
+  const updateDemoWorkingHours = useCallback((schedule) => {
+    if (!DEMO_MODE_ENABLED) {
+      return { error: 'Live working-hour updates are scheduled for Phase 08.' };
+    }
+    const check = validateWorkingHoursSchedule(schedule);
+    if (!check.valid) return { error: check.error };
+    setWorkingHours(check.cleaned);
+    return { success: true, working_hours: check.cleaned };
+  }, []);
+
+  const updateDemoServiceArea = useCallback((values) => {
+    if (!DEMO_MODE_ENABLED) {
+      return { error: 'Live service-area updates are scheduled for Phase 08.' };
+    }
+    const check = validateServiceAreaConfig(values);
+    if (!check.valid) return { error: check.error };
+    setServiceArea(check.cleaned);
+    return { success: true, service_area: check.cleaned };
+  }, []);
+
+  const createDemoSupportTicket = useCallback(
+    (payload) => {
+      if (!DEMO_MODE_ENABLED) {
+        return { error: 'Live support ticket creation is scheduled for Phase 08.' };
+      }
+      let actionResult = null;
+      setSupportTickets((prev) => {
+        const { tickets: nextTickets, result } = executeSupportTicketMutation(
+          prev,
+          { type: 'CREATE_TICKET', payload },
+          sessionKey
+        );
+        actionResult = result;
+        return nextTickets;
+      });
+      return actionResult || { error: 'Unable to create demonstration support ticket.' };
+    },
+    [sessionKey]
+  );
+
+  const replyToDemoSupportTicket = useCallback(
+    (ticketId, message) => {
+      if (!DEMO_MODE_ENABLED) {
+        return { error: 'Live support ticket replies are scheduled for Phase 08 and Phase 18.' };
+      }
+      let actionResult = null;
+      setSupportTickets((prev) => {
+        const { tickets: nextTickets, result } = executeSupportTicketMutation(
+          prev,
+          { type: 'REPLY_TICKET', ticketId, message },
+          sessionKey
+        );
+        actionResult = result;
+        return nextTickets;
+      });
+      return actionResult || { error: 'Unable to send demonstration ticket reply.' };
+    },
+    [sessionKey]
+  );
+
+  const closeDemoSupportTicket = useCallback(
+    (ticketId) => {
+      if (!DEMO_MODE_ENABLED) {
+        return { error: 'Live support ticket closure is scheduled for Phase 08.' };
+      }
+      let actionResult = null;
+      setSupportTickets((prev) => {
+        const { tickets: nextTickets, result } = executeSupportTicketMutation(
+          prev,
+          { type: 'CLOSE_TICKET', ticketId },
+          sessionKey
+        );
+        actionResult = result;
+        return nextTickets;
+      });
+      return actionResult || { error: 'Unable to close demonstration support ticket.' };
+    },
+    [sessionKey]
+  );
+
   const {
     availability,
     assistanceRequests,
@@ -335,6 +539,14 @@ export function MechanicProvider({ children }) {
         reviews,
         notifications,
         profilePreview,
+        personalProfile,
+        professionalProfile,
+        supportedSkills,
+        supportedVehicleTypes,
+        supportedBreakdownCategories,
+        workingHours,
+        serviceArea,
+        profileAvatarUrl,
         supportTickets,
         stats,
         markNotificationRead,
@@ -351,6 +563,16 @@ export function MechanicProvider({ children }) {
         completeActiveJob,
         cancelActiveJob,
         replyToDemoReview,
+        updateDemoPersonalProfile,
+        setDemoProfileAvatar,
+        removeDemoProfileAvatar,
+        updateDemoProfessionalProfile,
+        updateDemoSkillsAndVehicles,
+        updateDemoWorkingHours,
+        updateDemoServiceArea,
+        createDemoSupportTicket,
+        replyToDemoSupportTicket,
+        closeDemoSupportTicket,
       }}
     >
       {children}

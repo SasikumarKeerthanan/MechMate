@@ -66,7 +66,8 @@ import MechanicDashboard              from './pages/mechanic/MechanicDashboard';
 import MechanicAssistanceRequestsPage from './pages/mechanic/MechanicAssistanceRequestsPage';
 import MechanicActiveJobsPage         from './pages/mechanic/MechanicActiveJobsPage';
 import MechanicJobHistoryPage         from './pages/mechanic/MechanicJobHistoryPage';
-import MechanicPlaceholderPage        from './pages/mechanic/MechanicPlaceholderPage';
+import MechanicProfileSettingsPage    from './pages/mechanic/MechanicProfileSettingsPage';
+import MechanicHelpSupportPage        from './pages/mechanic/MechanicHelpSupportPage';
 
 /** Wraps an admin page inside the shared layout */
 function AdminPage({ children }) {
@@ -193,25 +194,11 @@ export default function App() {
               />
               <Route
                 path="/mechanic/profile-settings"
-                element={
-                  <MechanicPlaceholderPage
-                    title="My Profile & Settings"
-                    phase="Phase 07.5"
-                    description="Manage personal and professional mechanic details, repair skills, supported vehicle types, availability, and security settings."
-                    plannedSections={['Personal Details', 'Professional Details', 'Skills & Vehicles', 'Availability', 'Security']}
-                  />
-                }
+                element={<MechanicProfileSettingsPage />}
               />
               <Route
                 path="/mechanic/help-support"
-                element={
-                  <MechanicPlaceholderPage
-                    title="Help & Support"
-                    phase="Phase 07.5"
-                    description="Create and track mechanic support tickets and browse frequently asked questions."
-                    plannedSections={['Support Tickets', 'Frequently Asked Questions']}
-                  />
-                }
+                element={<MechanicHelpSupportPage />}
               />
             </Route>
             <Route path="/mechanic" element={<Navigate to="/mechanic/dashboard" replace />} />

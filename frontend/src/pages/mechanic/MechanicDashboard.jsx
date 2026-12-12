@@ -209,25 +209,25 @@ export default function MechanicDashboard() {
       <section aria-label="Quick actions">
         <div className="mc-quick-grid">
           <Link to="/mechanic/assistance-requests" className="mc-quick-card">
-            <span className="mc-badge mc-badge--blue" style={{ alignSelf: 'flex-start' }}>Phase 07.2</span>
+            <span className="mc-badge mc-badge--blue" style={{ alignSelf: 'flex-start' }}>Requests</span>
             <span className="mc-quick-title">View Assistance Requests</span>
             <span className="mc-quick-desc">Inspect incoming breakdown requests and location summaries.</span>
           </Link>
 
           <Link to="/mechanic/active-jobs" className="mc-quick-card">
-            <span className="mc-badge mc-badge--blue" style={{ alignSelf: 'flex-start' }}>Phase 07.3</span>
+            <span className="mc-badge mc-badge--blue" style={{ alignSelf: 'flex-start' }}>Active Jobs</span>
             <span className="mc-quick-title">View Active Jobs</span>
-            <span className="mc-quick-desc">Review ongoing repairs and planned navigation workflows.</span>
+            <span className="mc-quick-desc">Manage accepted repairs, navigation preparation, and costs.</span>
           </Link>
 
           <Link to="/mechanic/job-history" className="mc-quick-card">
-            <span className="mc-badge mc-badge--blue" style={{ alignSelf: 'flex-start' }}>Phase 07.4</span>
+            <span className="mc-badge mc-badge--blue" style={{ alignSelf: 'flex-start' }}>History &amp; Reviews</span>
             <span className="mc-quick-title">View Job History</span>
             <span className="mc-quick-desc">Check completed jobs, cancelled records, and customer reviews.</span>
           </Link>
 
           <Link to="/mechanic/profile-settings" className="mc-quick-card">
-            <span className="mc-badge mc-badge--blue" style={{ alignSelf: 'flex-start' }}>Phase 07.5</span>
+            <span className="mc-badge mc-badge--blue" style={{ alignSelf: 'flex-start' }}>Profile &amp; Settings</span>
             <span className="mc-quick-title">Manage Profile &amp; Availability</span>
             <span className="mc-quick-desc">Update skills, supported vehicles, and availability settings.</span>
           </Link>

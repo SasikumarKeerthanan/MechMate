@@ -5,8 +5,8 @@
 - **07.2 (Complete)**: Assistance Requests (`New Requests`, `Request Details`, search/filters/sorting, demonstration acceptance/rejection modals, single-active-job policy, and approved Mechanic login redirect fix).
 - **07.3 (Complete)**: Active Jobs (`Job Overview`, `Navigation`, `Repair Progress`, canonical request/job state machine, repair notes, materials & LKR cost preparation, completion & cancellation modals, availability sync, and Dashboard integration).
 - **07.4 (Complete)**: Job History & Reviews (`Completed Jobs`, `Cancelled Jobs`, `Customer Reviews`, `HistoricalJobDetailsModal`, `Asia/Colombo` date filtering, rating distribution, normalized `provider_reply` display, and demonstration-only review replies).
-- **07.5 (Pending)**: My Profile & Settings and Help & Support.
-- **07.6 (Pending)**: Complete Mechanic frontend integration and verification.
+- **07.5 (Complete)**: My Profile & Settings (`Personal Details`, `Professional Details`, `Skills & Vehicles`, `Availability`, `Security` with Firebase password change) and Help & Support (`Support Tickets`, `FAQs`).
+- **07.6 (Complete)**: Complete Mechanic frontend integration, cross-page verification, behavioural regression tests, and Phase 08 backend preparation (`Frontend implementation complete — manual browser acceptance pending`).
 
 ## 2. Approved Six-Page Structure & Routes
 | ID | Page | Route | Current State (Phase 07.1) |
@@ -15,8 +15,8 @@
 | MC02 | Assistance Requests | `/mechanic/assistance-requests` | Implemented (`MechanicAssistanceRequestsPage.jsx`) |
 | MC03 | Active Jobs | `/mechanic/active-jobs` | Implemented (`MechanicActiveJobsPage.jsx` + `ActiveJobOverviewTab`, `ActiveJobNavigationTab`, `ActiveJobProgressTab`, `CompleteJobModal`, `CancelJobModal`) |
 | MC04 | Job History & Reviews | `/mechanic/job-history` | Implemented (`MechanicJobHistoryPage.jsx` + `CustomerReviewsTab`, `HistoricalJobDetailsModal`) |
-| MC05 | My Profile & Settings | `/mechanic/profile-settings` | Phase 07.5 placeholder (`MechanicPlaceholderPage`) |
-| MC06 | Help & Support | `/mechanic/help-support` | Phase 07.5 placeholder (`MechanicPlaceholderPage`) |
+| MC05 | My Profile & Settings | `/mechanic/profile-settings` | Implemented (`MechanicProfileSettingsPage.jsx`) |
+| MC06 | Help & Support | `/mechanic/help-support` | Implemented (`MechanicHelpSupportPage.jsx` + `CreateSupportTicketModal`, `SupportTicketDetailsModal`) |
 
 ## 3. Authentication, Approval & Demonstration Mode
 - All `/mechanic/*` routes sit inside `ProtectedRoute` (`allowedRoles={['Mechanic', 'Administrator']}`, `loginPath="/provider/login"`, `requireApprovedProvider`, `requireVerifiedEmail={true}`).
@@ -80,6 +80,23 @@
 | MC-52 | Dashboard history synchronisation | Verified by source inspection | `MechanicContext` derives `completedJobsCount`, `cancelledJobsCount`, and `ratingSummary` from canonical shared state | Phase 07.4 |
 | MC-53 | Genuine history and review backend requirements | Deferred to Phase 08 / 18 | No Mechanic history or review reply APIs added in Phase 07.4; backend persistence assigned to Phase 08 & Phase 18 | Phase 08 / 18 |
 | MC-54 | Job History & Reviews browser and responsive verification | Pending manual verification | Interactive browser QA across `1440px`, `1024px`, `768px`, and `390px` viewports pending | Manual QA |
+| MC-55 | Authenticated identity and demonstration profile separation | Verified by source inspection | `MechanicProfileSettingsPage` derives email, role, email verification, and approval strictly from `AuthContext.user` | Phase 07.5 |
+| MC-56 | Personal profile validation | Passed automated unit tests | `validateMechanicPersonalProfile` enforces Sri Lankan phone (`MECHANIC_SL_PHONE_REGEX`), 5-digit postal code, and trimmed lengths | Phase 07.5 |
+| MC-57 | Profile image preview and file validation | Passed automated unit tests | `validateMechanicProfileImageFile` enforces JPEG/PNG/WebP <= 2 MB; `MechanicContext` revokes object URLs on replace/remove/logout | Phase 07.5 / 08 |
+| MC-58 | Professional information and verification protection | Passed automated unit tests | `validateMechanicProfessionalProfile` keeps self-declared fields separate from read-only onboarding/approval status | Phase 07.5 / 08 |
+| MC-59 | Skill and supported vehicle validation | Passed automated unit tests | `validateMechanicSkillsAndVehicles` deduplicates and validates against canonical skill and vehicle lists | Phase 07.5 |
+| MC-60 | Working-hour validation | Passed automated unit tests | `validateWorkingHoursSchedule` enforces 7-day `HH:MM` format in `Asia/Colombo` and rejects overnight schedules | Phase 07.5 / 08 |
+| MC-61 | Availability and active-job synchronisation | Passed automated unit tests | Availability tab shares `MechanicContext.setDemoAvailability` and enforces single-active-job & `offline` rules | Phase 07.5 / 08 |
+| MC-62 | Service-area representation | Passed automated unit tests | `validateServiceAreaConfig` validates Sri Lankan district, city, radius (1–200 km), and duplicate areas without Maps APIs | Phase 07.5 / 16 |
+| MC-63 | Secure password management | Passed unit tests; live QA pending | Security tab reuses `AuthContext.changePassword` (Firebase reauthentication) + `PasswordInput`; never simulates success | Phase 07.5 / QA |
+| MC-64 | Support ticket creation and validation | Passed automated unit tests | `executeSupportTicketMutation` enforces subject/description/category/priority validation and duplicate-ticket protection | Phase 07.5 / 08 |
+| MC-65 | Support ticket ownership and account isolation | Passed automated unit tests | Tickets are tagged with `owner_session_key` and cleared on logout/account switch | Phase 07.5 |
+| MC-66 | Ticket conversation and reply integrity | Passed automated unit tests | `REPLY_TICKET` appends validated replies without mutating earlier messages or fabricating support responses | Phase 07.5 / 18 |
+| MC-67 | Ticket closure and terminal-state protection | Passed automated unit tests | `CLOSE_TICKET` sets `closed` + `closed_at`, blocks duplicate closure & post-close replies, and never counts `closed` as `resolved` | Phase 07.5 / 08 |
+| MC-68 | FAQ accuracy and search | Passed automated unit tests | `filterMechanicFaqs` searches accurate Phase 07.1–07.5 FAQs in both demo and live modes | Phase 07.5 |
+| MC-69 | Profile and support cross-page integration | Verified by source inspection | Dashboard/header links, `?tab=` query params, and shared availability state operate across all 6 Mechanic pages | Phase 07.5 |
+| MC-70 | Genuine profile and support backend requirements | Deferred to Phase 08 / 18 | No Mechanic profile, avatar, availability, or support ticket APIs added in Phase 07.5 | Phase 08 / 18 |
+| MC-71 | Profile and support browser and responsive verification | Pending manual verification | Interactive browser QA across `1440px`, `1024px`, `768px`, and `390px` viewports pending | Manual QA |
 
 ## 5. Phase 07.3 Active Jobs Contracts & Policies
 - **Route & Query Parameters**: `/mechanic/active-jobs` supports `?tab=overview`, `?tab=navigation&requestId=<id>`, and `?tab=progress&requestId=<id>` (and accepts `jobId` via `resolveJobByIdentifier`). URL parameters never trigger automatic status transitions; terminal records open in read-only mode with a link to `/mechanic/job-history`.
@@ -91,3 +108,8 @@
 - **Route & Query Parameters**: `/mechanic/job-history` supports `?tab=completed`, `?tab=cancelled`, `?tab=reviews`, `&requestId=<id>`, and `&reviewId=<id>` without mutating records via URL navigation.
 - **Provider Reply Policy**: One demonstration-only provider reply per eligible published review (`5–1000` trimmed characters). Existing replies may be edited in demonstration mode (`updated_at` updated while preserving `replied_at`) without creating duplicate replies, deleting replies unrestrictedly, or altering customer ratings/moderation fields.
 - **Date Filtering & Cost Sorting**: `completed_at` and `cancelled_at` are evaluated in `Asia/Colombo` calendar-day boundaries (inclusive `From Date` and `To Date`, supporting fractional-second ISO timestamps); missing timestamps are never fabricated. Final-cost sorting (`cost_asc`/`cost_desc`) applies only to Completed Jobs and ranks `LKR 0.00` numerically while placing `Unavailable` (`null`) last.
+
+## 7. Phase 07.5 Profile & Support Contracts & Policies
+- **Routes & Query Parameters**: `/mechanic/profile-settings` supports `?tab=personal|professional|skills|availability|security`; `/mechanic/help-support` supports `?tab=tickets|faq` and `&ticketId=<id>` without mutating state via URL navigation.
+- **Security & Password Workflow**: Account Security displays verified email, role, and approval status strictly from `AuthContext.user`. Password changes reuse `AuthContext.changePassword` (Firebase Authentication reauthentication + `updatePassword`), keeping genuine security mutations separate from demonstration profile edits.
+- **Support Ticket Summary & Lifecycle**: `In Progress / Awaiting` counts `in_progress` and `awaiting_response`; `Resolved` counts `resolved` only (`closed` is tracked separately and never counted as `resolved`). Closed tickets reject replies and further closures; file attachments remain disabled pending Phase 08.

@@ -296,7 +296,12 @@ export function validateJobCancellationPayload({ reason, otherText = '' }) {
 export function resolveJobByIdentifier(jobs = [], identifier = '') {
   const cleanId = String(identifier ?? '').trim();
   if (!cleanId || !Array.isArray(jobs)) return null;
-  return jobs.find((j) => j?.request_id === cleanId || j?.id === cleanId) || null;
+  const byRequestId = jobs.filter((j) => j?.request_id === cleanId);
+  if (byRequestId.length === 1) return byRequestId[0];
+  if (byRequestId.length > 1) return null;
+  const byId = jobs.filter((j) => j?.id === cleanId);
+  if (byId.length === 1) return byId[0];
+  return null;
 }
 
 export function syncAvailabilityAfterJobChange(currentAvailability, remainingActiveJobs = []) {

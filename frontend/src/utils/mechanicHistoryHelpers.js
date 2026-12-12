@@ -43,23 +43,33 @@ export function isTimestampWithinColomboDateRange(timestamp, fromDate, toDate) {
 }
 
 export function getCanonicalCompletedJobs(completedJobs = []) {
-  const seen = new Set();
+  const seenReqIds = new Set();
+  const seenJobIds = new Set();
   return (Array.isArray(completedJobs) ? completedJobs : []).filter((job) => {
     if (normalizeJobStatus(job?.status) !== 'completed') return false;
-    const key = job?.request_id || job?.id;
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
+    const reqId = job?.request_id ? String(job.request_id).trim() : '';
+    const jobId = job?.id ? String(job.id).trim() : '';
+    if (!reqId && !jobId) return false;
+    if (reqId && seenReqIds.has(reqId)) return false;
+    if (jobId && seenJobIds.has(jobId)) return false;
+    if (reqId) seenReqIds.add(reqId);
+    if (jobId) seenJobIds.add(jobId);
     return true;
   });
 }
 
 export function getCanonicalCancelledJobs(cancelledJobs = []) {
-  const seen = new Set();
+  const seenReqIds = new Set();
+  const seenJobIds = new Set();
   return (Array.isArray(cancelledJobs) ? cancelledJobs : []).filter((job) => {
     if (normalizeJobStatus(job?.status) !== 'cancelled') return false;
-    const key = job?.request_id || job?.id;
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
+    const reqId = job?.request_id ? String(job.request_id).trim() : '';
+    const jobId = job?.id ? String(job.id).trim() : '';
+    if (!reqId && !jobId) return false;
+    if (reqId && seenReqIds.has(reqId)) return false;
+    if (jobId && seenJobIds.has(jobId)) return false;
+    if (reqId) seenReqIds.add(reqId);
+    if (jobId) seenJobIds.add(jobId);
     return true;
   });
 }

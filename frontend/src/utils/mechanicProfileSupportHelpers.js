@@ -1,0 +1,717 @@
+import { isTimestampWithinColomboDateRange, validateDateRangeFilter } from './mechanicHistoryHelpers.js';
+
+export const MECHANIC_SL_PHONE_REGEX = /^(?:\+94|0)[1-9][0-9]{8}$/;
+export const MECHANIC_POSTAL_CODE_REGEX = /^\d{5}$/;
+export const ALLOWED_PROFILE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+export const MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+
+export const MECHANIC_SKILL_CATEGORIES = [
+  'Engine systems',
+  'Electrical systems',
+  'Battery and starting systems',
+  'Brake systems',
+  'Transmission systems',
+  'Cooling systems',
+  'Tyres and wheels',
+  'General mechanical repairs',
+  'Roadside assistance',
+];
+
+export const MECHANIC_VEHICLE_TYPE_OPTIONS = [
+  'Car',
+  'SUV',
+  'Van',
+  'Motorbike',
+  'Three-Wheeler',
+  'Heavy-Duty',
+  'Electric-Hybrid',
+];
+
+export const MECHANIC_BREAKDOWN_CATEGORY_OPTIONS = [
+  'Engine or starting problem',
+  'Flat tyre or wheel problem',
+  'Battery or electrical problem',
+  'Overheating',
+  'Fuel-related problem',
+  'Brake or steering issue',
+  'Transmission problem',
+  'Other',
+];
+
+export const SRI_LANKAN_DISTRICTS = [
+  'Colombo',
+  'Gampaha',
+  'Kalutara',
+  'Kandy',
+  'Matale',
+  'Nuwara Eliya',
+  'Galle',
+  'Matara',
+  'Hambantota',
+  'Jaffna',
+  'Kilinochchi',
+  'Mannar',
+  'Vavuniya',
+  'Mullaitivu',
+  'Batticaloa',
+  'Ampara',
+  'Trincomalee',
+  'Kurunegala',
+  'Puttalam',
+  'Anuradhapura',
+  'Polonnaruwa',
+  'Badulla',
+  'Moneragala',
+  'Ratnapura',
+  'Kegalle',
+];
+
+export const DAYS_OF_WEEK = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+export const MECHANIC_SUPPORT_CATEGORIES = [
+  'Account & Verification',
+  'Technical Issue',
+  'Assistance Requests',
+  'Active Jobs',
+  'Profile & Availability',
+  'Reviews & Ratings',
+  'Other',
+];
+
+export const MECHANIC_SUPPORT_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
+
+export const MECHANIC_SUPPORT_STATUSES = [
+  'open',
+  'in_progress',
+  'awaiting_response',
+  'resolved',
+  'closed',
+];
+
+export const MECHANIC_SUPPORT_STATUS_LABELS = {
+  open: 'Open',
+  in_progress: 'In Progress',
+  awaiting_response: 'Awaiting Response',
+  resolved: 'Resolved',
+  closed: 'Closed',
+  unknown: 'Unknown',
+};
+
+export const MECHANIC_FAQ_CATEGORIES = [
+  'Getting Started',
+  'Account & Verification',
+  'Assistance Requests',
+  'Active Jobs',
+  'Navigation',
+  'Job History & Reviews',
+  'Profile & Availability',
+  'Security',
+  'Help & Support',
+];
+
+export const MECHANIC_FAQ_ITEMS = [
+  {
+    id: 'faq-1',
+    category: 'Getting Started',
+    question: 'What is currently live versus demonstration-only in the Mechanic Portal?',
+    answer:
+      'Firebase Authentication, email verification, and Administrator provider approval checks are live. Assistance Requests, Active Jobs, Job History, Profile editing, and Support Tickets operate in development-only demonstration mode until Phase 08, 16, 17, and 18 backend APIs are connected.',
+    link: '/mechanic/dashboard',
+    linkLabel: 'Go to Dashboard',
+  },
+  {
+    id: 'faq-2',
+    category: 'Account & Verification',
+    question: 'Why can I not edit my verified email or approval status in Profile Settings?',
+    answer:
+      'Verified email addresses and Administrator approval status are governed by Firebase Authentication and the provider onboarding workflow. Demonstration profile edits cannot alter genuine verification or approval fields.',
+    link: '/mechanic/profile-settings?tab=security',
+    linkLabel: 'View Account Security',
+  },
+  {
+    id: 'faq-3',
+    category: 'Assistance Requests',
+    question: 'Why am I blocked from accepting a second assistance request?',
+    answer:
+      'The Mechanic Portal enforces a single-active-job policy. While you have an active job in Accepted, Mechanic En Route, Arrived, or In Progress state, you must complete or cancel it before accepting another request.',
+    link: '/mechanic/assistance-requests',
+    linkLabel: 'Open Assistance Requests',
+  },
+  {
+    id: 'faq-4',
+    category: 'Active Jobs',
+    question: 'When can I cancel an active roadside job?',
+    answer:
+      'In demonstration mode, ordinary mechanic cancellation is permitted only before arrival (Accepted or Mechanic En Route). Once Arrived or In Progress, cancellation is locked and you should complete the repair or contact support.',
+    link: '/mechanic/active-jobs',
+    linkLabel: 'Open Active Jobs',
+  },
+  {
+    id: 'faq-5',
+    category: 'Navigation',
+    question: 'Why is an interactive Google Map not shown on the Navigation tab?',
+    answer:
+      'Google Maps integration is scheduled for Phase 16 and live turn-by-turn GPS tracking is scheduled for Phase 17. The Navigation tab displays stored location summaries and preparation placeholders without requesting device GPS.',
+    link: '/mechanic/active-jobs?tab=navigation',
+    linkLabel: 'View Navigation Tab',
+  },
+  {
+    id: 'faq-6',
+    category: 'Job History & Reviews',
+    question: 'Why are rejected requests not listed under Cancelled Jobs?',
+    answer:
+      'Rejected assistance requests are declined offers before a job begins, whereas Cancelled Jobs are accepted jobs that were later cancelled. Only published, non-flagged reviews are included in your rating average.',
+    link: '/mechanic/job-history',
+    linkLabel: 'Open Job History & Reviews',
+  },
+  {
+    id: 'faq-7',
+    category: 'Profile & Availability',
+    question: 'How does Availability sync between the header, Dashboard, and Profile Settings?',
+    answer:
+      'All Mechanic pages read from the same shared MechanicContext availability state. Accepting a job switches Available to Busy, and completing or cancelling it restores Busy to Available without overriding an intentionally Offline state.',
+    link: '/mechanic/profile-settings?tab=availability',
+    linkLabel: 'Manage Availability',
+  },
+  {
+    id: 'faq-8',
+    category: 'Security',
+    question: 'How do I change my account password?',
+    answer:
+      'You can update your password on the Security tab using your current password via Firebase Authentication reauthentication, or request a password reset email from the Provider Forgot Password page.',
+    link: '/mechanic/profile-settings?tab=security',
+    linkLabel: 'Open Security Settings',
+  },
+  {
+    id: 'faq-9',
+    category: 'Help & Support',
+    question: 'Can I attach files or receive live support replies on tickets now?',
+    answer:
+      'Support tickets in Phase 07.5 are demonstration-only. File attachment uploads and persistent Administrator ticket responses will be integrated in Phase 08 and Phase 18.',
+    link: '/mechanic/help-support?tab=tickets',
+    linkLabel: 'View Support Tickets',
+  },
+];
+
+export function validateMechanicPersonalProfile(values = {}) {
+  const errors = {};
+  const fullName = String(values.full_name ?? '').trim();
+  if (fullName.length < 2 || fullName.length > 100) {
+    errors.full_name = 'Full name must be between 2 and 100 characters.';
+  }
+
+  const cleanPhone = String(values.phone ?? '').trim().replace(/\s+/g, '');
+  if (!cleanPhone || !MECHANIC_SL_PHONE_REGEX.test(cleanPhone)) {
+    errors.phone = 'Enter a valid Sri Lankan phone number (e.g. 0771234567 or +94771234567).';
+  }
+
+  const address = String(values.address ?? '').trim();
+  if (address.length > 250) {
+    errors.address = 'Address cannot exceed 250 characters.';
+  }
+
+  const district = String(values.district ?? '').trim();
+  if (district && !SRI_LANKAN_DISTRICTS.includes(district)) {
+    errors.district = 'Please select a valid Sri Lankan district.';
+  }
+
+  const city = String(values.city ?? '').trim();
+  if (city.length > 100) {
+    errors.city = 'City cannot exceed 100 characters.';
+  }
+
+  const postalCode = String(values.postal_code ?? '').trim();
+  if (postalCode && !MECHANIC_POSTAL_CODE_REGEX.test(postalCode)) {
+    errors.postal_code = 'Postal code must be exactly 5 digits.';
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return { valid: false, errors };
+  }
+
+  return {
+    valid: true,
+    errors: {},
+    cleaned: {
+      full_name: fullName,
+      phone: cleanPhone,
+      address,
+      district,
+      city,
+      postal_code: postalCode,
+    },
+  };
+}
+
+export function validateMechanicProfileImageFile(file) {
+  if (!file || typeof file !== 'object') {
+    return { valid: false, error: 'Please select an image file.' };
+  }
+  if (!ALLOWED_PROFILE_IMAGE_TYPES.includes(file.type)) {
+    return { valid: false, error: 'Only JPEG, PNG, and WebP images are supported.' };
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_PROFILE_IMAGE_BYTES) {
+    return { valid: false, error: 'Profile image must be under 2 MB.' };
+  }
+  return { valid: true, error: null };
+}
+
+export function validateMechanicProfessionalProfile(values = {}) {
+  const errors = {};
+  const title = String(values.professional_title ?? '').trim();
+  if (title.length < 3 || title.length > 100) {
+    errors.professional_title = 'Professional title must be between 3 and 100 characters.';
+  }
+
+  const expRaw = String(values.experience_years ?? '').trim();
+  const expNum = Number(expRaw);
+  if (expRaw === '' || !Number.isInteger(expNum) || expNum < 0 || expNum > 70) {
+    errors.experience_years = 'Years of experience must be a whole number between 0 and 70.';
+  }
+
+  const bio = String(values.bio ?? '').trim();
+  if (bio.length > 1000) {
+    errors.bio = 'Professional description cannot exceed 1000 characters.';
+  }
+
+  const qualifications = String(values.qualifications ?? '').trim();
+  if (qualifications.length > 500) {
+    errors.qualifications = 'Qualifications summary cannot exceed 500 characters.';
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return { valid: false, errors };
+  }
+
+  return {
+    valid: true,
+    errors: {},
+    cleaned: {
+      professional_title: title,
+      experience_years: expNum,
+      bio,
+      qualifications,
+    },
+  };
+}
+
+export function validateMechanicSkillsAndVehicles({
+  skills = [],
+  vehicleTypes = [],
+  breakdownCategories = [],
+} = {}) {
+  const cleanSkills = Array.from(
+    new Set((Array.isArray(skills) ? skills : []).map((s) => String(s).trim()))
+  ).filter((s) => MECHANIC_SKILL_CATEGORIES.includes(s));
+
+  const cleanVehicles = Array.from(
+    new Set((Array.isArray(vehicleTypes) ? vehicleTypes : []).map((v) => String(v).trim()))
+  ).filter((v) => MECHANIC_VEHICLE_TYPE_OPTIONS.includes(v));
+
+  const cleanCategories = Array.from(
+    new Set(
+      (Array.isArray(breakdownCategories) ? breakdownCategories : []).map((c) => String(c).trim())
+    )
+  ).filter((c) => MECHANIC_BREAKDOWN_CATEGORY_OPTIONS.includes(c));
+
+  if (cleanSkills.length === 0) {
+    return { valid: false, error: 'Please select at least one mechanical skill.' };
+  }
+  if (cleanVehicles.length === 0) {
+    return { valid: false, error: 'Please select at least one supported vehicle type.' };
+  }
+
+  return {
+    valid: true,
+    error: null,
+    cleaned: {
+      skills: cleanSkills,
+      vehicleTypes: cleanVehicles,
+      breakdownCategories: cleanCategories,
+    },
+  };
+}
+
+const TIME_24H_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function validateWorkingHoursSchedule(schedule = []) {
+  if (!Array.isArray(schedule) || schedule.length !== 7) {
+    return { valid: false, error: 'Weekly schedule must include all 7 days (Monday to Sunday).' };
+  }
+
+  const cleaned = [];
+  for (const day of DAYS_OF_WEEK) {
+    const entry = schedule.find((s) => s?.day === day);
+    if (!entry) {
+      return { valid: false, error: `Missing schedule entry for ${day}.` };
+    }
+    if (!entry.enabled) {
+      cleaned.push({ day, enabled: false, open_time: '', close_time: '' });
+      continue;
+    }
+    const open = String(entry.open_time || '').trim();
+    const close = String(entry.close_time || '').trim();
+    if (!TIME_24H_REGEX.test(open) || !TIME_24H_REGEX.test(close)) {
+      return {
+        valid: false,
+        error: `${day}: opening and closing times must use valid 24-hour HH:MM format.`,
+      };
+    }
+    if (close <= open) {
+      return {
+        valid: false,
+        error: `${day}: closing time must be later than opening time (overnight schedules are not supported).`,
+      };
+    }
+    cleaned.push({ day, enabled: true, open_time: open, close_time: close });
+  }
+
+  return { valid: true, error: null, cleaned };
+}
+
+export function validateServiceAreaConfig({
+  primary_district = '',
+  primary_city = '',
+  additional_areas = [],
+  service_radius_km = 15,
+} = {}) {
+  const district = String(primary_district).trim();
+  if (!SRI_LANKAN_DISTRICTS.includes(district)) {
+    return { valid: false, error: 'Please select a valid primary Sri Lankan district.' };
+  }
+
+  const city = String(primary_city).trim();
+  if (city.length < 2 || city.length > 100) {
+    return { valid: false, error: 'Primary city must be between 2 and 100 characters.' };
+  }
+
+  const radiusNum = Number(service_radius_km);
+  if (!Number.isFinite(radiusNum) || radiusNum < 1 || radiusNum > 200) {
+    return { valid: false, error: 'Service radius must be between 1 and 200 km.' };
+  }
+
+  const seenLower = new Set();
+  const dedupedAreas = [];
+  for (const raw of Array.isArray(additional_areas) ? additional_areas : []) {
+    const clean = String(raw ?? '').trim();
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seenLower.has(lower)) {
+      return { valid: false, error: `Duplicate additional service area: "${clean}".` };
+    }
+    seenLower.add(lower);
+    dedupedAreas.push(clean);
+  }
+
+  if (dedupedAreas.length > 15) {
+    return { valid: false, error: 'You can list up to 15 additional service areas.' };
+  }
+
+  return {
+    valid: true,
+    error: null,
+    cleaned: {
+      primary_district: district,
+      primary_city: city,
+      additional_areas: dedupedAreas,
+      service_radius_km: Math.round(radiusNum),
+    },
+  };
+}
+
+export function validatePasswordChangeInputs({
+  currentPassword = '',
+  newPassword = '',
+  confirmPassword = '',
+} = {}) {
+  const errors = {};
+  if (!currentPassword) {
+    errors.currentPassword = 'Current password is required.';
+  }
+  if (!newPassword || newPassword.length < 8) {
+    errors.newPassword = 'New password must be at least 8 characters long.';
+  } else if (!/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+    errors.newPassword = 'New password must include at least one letter and one number.';
+  } else if (currentPassword && newPassword === currentPassword) {
+    errors.newPassword = 'New password must differ from your current password.';
+  }
+  if (confirmPassword !== newPassword) {
+    errors.confirmPassword = 'Password confirmation does not match.';
+  }
+  return { valid: Object.keys(errors).length === 0, errors };
+}
+
+export function normalizeSupportTicketStatus(rawStatus) {
+  const key = String(rawStatus || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (MECHANIC_SUPPORT_STATUSES.includes(key)) return key;
+  return 'unknown';
+}
+
+export function getSupportTicketStatusLabel(rawStatus) {
+  const st = normalizeSupportTicketStatus(rawStatus);
+  return MECHANIC_SUPPORT_STATUS_LABELS[st] || 'Unknown';
+}
+
+export function computeSupportTicketSummary(tickets = []) {
+  const list = Array.isArray(tickets) ? tickets : [];
+  let open = 0;
+  let inProgress = 0;
+  let resolved = 0;
+  let closed = 0;
+
+  list.forEach((t) => {
+    const st = normalizeSupportTicketStatus(t?.status);
+    if (st === 'open') open += 1;
+    else if (st === 'in_progress' || st === 'awaiting_response') inProgress += 1;
+    else if (st === 'resolved') resolved += 1;
+    else if (st === 'closed') closed += 1;
+  });
+
+  return {
+    total: list.length,
+    open,
+    inProgress,
+    resolved,
+    closed,
+  };
+}
+
+export function validateSupportTicketCreate({ subject, category, priority, description } = {}) {
+  const cleanSubject = String(subject ?? '').trim();
+  if (cleanSubject.length < 5 || cleanSubject.length > 150) {
+    return { valid: false, error: 'Subject must be between 5 and 150 characters.' };
+  }
+  if (!MECHANIC_SUPPORT_CATEGORIES.includes(category)) {
+    return { valid: false, error: 'Please select a valid support category.' };
+  }
+  if (!MECHANIC_SUPPORT_PRIORITIES.includes(priority)) {
+    return { valid: false, error: 'Please select a valid priority level.' };
+  }
+  const cleanDesc = String(description ?? '').trim();
+  if (cleanDesc.length < 10 || cleanDesc.length > 2000) {
+    return { valid: false, error: 'Description must be between 10 and 2000 characters.' };
+  }
+
+  return {
+    valid: true,
+    error: null,
+    cleaned: {
+      subject: cleanSubject,
+      category,
+      priority,
+      description: cleanDesc,
+    },
+  };
+}
+
+export function validateTicketReplyPayload(rawMessage) {
+  const text = String(rawMessage ?? '').trim();
+  if (text.length < 5 || text.length > 2000) {
+    return { valid: false, text, error: 'Reply message must be between 5 and 2000 characters.' };
+  }
+  return { valid: true, text, error: null };
+}
+
+export function filterAndSortSupportTickets(tickets = [], options = {}) {
+  const {
+    q = '',
+    category = 'all',
+    status = 'all',
+    priority = 'all',
+    fromDate = '',
+    toDate = '',
+    sort = 'newest',
+  } = options;
+
+  const rangeCheck = validateDateRangeFilter(fromDate, toDate);
+  if (!rangeCheck.valid) return [];
+
+  const term = String(q || '').trim().toLowerCase();
+  const filtered = (Array.isArray(tickets) ? tickets : []).filter((t) => {
+    if (category !== 'all' && t?.category !== category) return false;
+    if (status !== 'all' && normalizeSupportTicketStatus(t?.status) !== status) return false;
+    if (priority !== 'all' && t?.priority !== priority) return false;
+    if (rangeCheck.from || rangeCheck.to) {
+      if (!isTimestampWithinColomboDateRange(t?.created_at, rangeCheck.from, rangeCheck.to)) {
+        return false;
+      }
+    }
+    if (!term) return true;
+    const hay = [t?.reference_no, t?.id, t?.subject, t?.category, t?.message]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(term);
+  });
+
+  const toMs = (ts) => {
+    if (!ts) return null;
+    const ms = new Date(ts).getTime();
+    return Number.isNaN(ms) ? null : ms;
+  };
+
+  return [...filtered].sort((a, b) => {
+    const idTie = String(a?.id || '').localeCompare(String(b?.id || ''));
+    if (sort === 'oldest') {
+      const ma = toMs(a?.created_at);
+      const mb = toMs(b?.created_at);
+      if (ma === null && mb === null) return idTie;
+      if (ma === null) return 1;
+      if (mb === null) return -1;
+      return ma - mb || idTie;
+    }
+    if (sort === 'updated_desc') {
+      const ma = toMs(a?.updated_at || a?.created_at);
+      const mb = toMs(b?.updated_at || b?.created_at);
+      if (ma === null && mb === null) return idTie;
+      if (ma === null) return 1;
+      if (mb === null) return -1;
+      return mb - ma || idTie;
+    }
+    const ma = toMs(a?.created_at);
+    const mb = toMs(b?.created_at);
+    if (ma === null && mb === null) return idTie;
+    if (ma === null) return 1;
+    if (mb === null) return -1;
+    return mb - ma || idTie;
+  });
+}
+
+export function executeSupportTicketMutation(
+  tickets = [],
+  action,
+  sessionKey = 'guest',
+  nowIso = new Date().toISOString()
+) {
+  const list = Array.isArray(tickets) ? tickets : [];
+
+  switch (action?.type) {
+    case 'CREATE_TICKET': {
+      const check = validateSupportTicketCreate(action.payload);
+      if (!check.valid) return { tickets: list, result: { error: check.error } };
+
+      const duplicate = list.some(
+        (t) =>
+          t.owner_session_key === sessionKey &&
+          t.subject === check.cleaned.subject &&
+          t.message === check.cleaned.description &&
+          normalizeSupportTicketStatus(t.status) !== 'closed'
+      );
+      if (duplicate) {
+        return {
+          tickets: list,
+          result: { error: 'An identical open support ticket already exists in this session.' },
+        };
+      }
+
+      const ticketId = action.ticketId || `demo-mtkt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const refNo = action.referenceNo || `MC-TKT-${String(list.length + 101)}`;
+      const newTicket = {
+        id: ticketId,
+        reference_no: refNo,
+        owner_session_key: sessionKey,
+        subject: check.cleaned.subject,
+        category: check.cleaned.category,
+        priority: check.cleaned.priority,
+        message: check.cleaned.description,
+        status: 'open',
+        messages: [],
+        created_at: nowIso,
+        updated_at: nowIso,
+        closed_at: null,
+      };
+      return { tickets: [newTicket, ...list], result: { success: true, ticket: newTicket } };
+    }
+
+    case 'REPLY_TICKET': {
+      const idx = list.findIndex((t) => t.id === action.ticketId);
+      if (idx === -1) {
+        return { tickets: list, result: { error: 'Support ticket not found.' } };
+      }
+      const ticket = list[idx];
+      if (ticket.owner_session_key && ticket.owner_session_key !== sessionKey) {
+        return { tickets: list, result: { error: 'You are not authorised to reply to this ticket.' } };
+      }
+      const st = normalizeSupportTicketStatus(ticket.status);
+      if (st === 'closed' || st === 'unknown') {
+        return { tickets: list, result: { error: 'Closed support tickets cannot receive replies.' } };
+      }
+      const check = validateTicketReplyPayload(action.message);
+      if (!check.valid) return { tickets: list, result: { error: check.error } };
+
+      const replyItem = {
+        id: action.messageId || `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender_role: 'Mechanic',
+        message: check.text,
+        created_at: nowIso,
+      };
+
+      const nextStatus = st === 'resolved' ? 'open' : st;
+      const updated = {
+        ...ticket,
+        status: nextStatus,
+        messages: [...(Array.isArray(ticket.messages) ? ticket.messages : []), replyItem],
+        updated_at: nowIso,
+      };
+      return {
+        tickets: list.map((t, i) => (i === idx ? updated : t)),
+        result: { success: true, ticket: updated, message: replyItem },
+      };
+    }
+
+    case 'CLOSE_TICKET': {
+      const idx = list.findIndex((t) => t.id === action.ticketId);
+      if (idx === -1) {
+        return { tickets: list, result: { error: 'Support ticket not found.' } };
+      }
+      const ticket = list[idx];
+      if (ticket.owner_session_key && ticket.owner_session_key !== sessionKey) {
+        return { tickets: list, result: { error: 'You are not authorised to close this ticket.' } };
+      }
+      const st = normalizeSupportTicketStatus(ticket.status);
+      if (st === 'closed') {
+        return { tickets: list, result: { error: 'This support ticket is already closed.' } };
+      }
+      if (st === 'unknown') {
+        return { tickets: list, result: { error: 'Ticket status is invalid.' } };
+      }
+      const updated = {
+        ...ticket,
+        status: 'closed',
+        closed_at: nowIso,
+        updated_at: nowIso,
+      };
+      return {
+        tickets: list.map((t, i) => (i === idx ? updated : t)),
+        result: { success: true, ticket: updated },
+      };
+    }
+
+    default:
+      return { tickets: list, result: { error: 'Unsupported support ticket action.' } };
+  }
+}
+
+export function filterMechanicFaqs(faqs = MECHANIC_FAQ_ITEMS, { q = '', category = 'all' } = {}) {
+  const term = String(q || '').trim().toLowerCase();
+  return (Array.isArray(faqs) ? faqs : []).filter((item) => {
+    if (category !== 'all' && item?.category !== category) return false;
+    if (!term) return true;
+    const hay = [item?.question, item?.answer, item?.category]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(term);
+  });
+}
