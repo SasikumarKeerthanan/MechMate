@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useVehicleOwner } from '../../context/VehicleOwnerContext';
 
 const MAX_COMMENT_LEN = 500;
 const MIN_COMMENT_LEN = 10;
@@ -10,10 +11,12 @@ export default function ReviewFormModal({
   onClose,
   onSubmit,
 }) {
+  const { isDemonstrationMode } = useVehicleOwner();
   const [rating, setRating] = useState(5);
   const [title, setTitle] = useState('');
   const [comment, setComment] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !target) return;
@@ -27,12 +30,14 @@ export default function ReviewFormModal({
       setComment('');
     }
     setError('');
+    setSubmitting(false);
   }, [isOpen, mode, target]);
 
   if (!isOpen || !target) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     if (rating < 1 || rating > 5) {
       setError('Please select a star rating between 1 and 5.');
       return;
@@ -46,8 +51,20 @@ export default function ReviewFormModal({
       return;
     }
 
-    onSubmit({ rating, title, comment });
-    onClose();
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await onSubmit({ rating, title: title.trim(), comment: comment.trim() });
+      if (res?.error) {
+        setError(res.error);
+        return;
+      }
+      onClose();
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Unable to save review.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -56,7 +73,9 @@ export default function ReviewFormModal({
         <div className="vo-modal-head">
           <div>
             <h2 id="rev-modal-title" className="vo-modal-title">
-              {mode === 'edit' ? 'Edit Review (Demo)' : 'Write Review (Demo)'}
+              {mode === 'edit'
+                ? (isDemonstrationMode ? 'Edit Review (Demo)' : 'Edit Review')
+                : (isDemonstrationMode ? 'Write Review (Demo)' : 'Write Review')}
             </h2>
             <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
               {target.provider_name} &bull; Ref: {target.activity_reference || target.reference_no}

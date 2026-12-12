@@ -177,8 +177,14 @@ export default function MyActivitiesPage() {
   const [liveRequestsError, setLiveRequestsError] = useState('');
   const [liveRequestsRetry, setLiveRequestsRetry] = useState(0);
 
+  const [liveReviews, setLiveReviews] = useState([]);
+  const [liveReviewsLoading, setLiveReviewsLoading] = useState(false);
+  const [liveReviewsError, setLiveReviewsError] = useState('');
+  const [liveReviewsRetry, setLiveReviewsRetry] = useState(0);
+
   const effectiveBookings = isDemonstrationMode ? serviceBookings : liveBookings;
   const effectiveRequests = isDemonstrationMode ? emergencyRequests : liveRequests;
+  const effectiveReviews = isDemonstrationMode ? reviews : liveReviews;
 
   const [toast, setToast] = useState('');
   const showToast = (msg) => {
@@ -214,11 +220,11 @@ export default function MyActivitiesPage() {
   // --- Reviewed Activity Lookup ---
   const reviewedActivityIds = useMemo(() => {
     const set = new Set();
-    reviews.forEach((r) => {
+    effectiveReviews.forEach((r) => {
       if (r.activity_id) set.add(r.activity_id);
     });
     return set;
-  }, [reviews]);
+  }, [effectiveReviews]);
 
   // --- Tab 1: Service Bookings Filters ---
   const [bkCategory, setBkCategory] = useState('all'); // all | upcoming | completed | cancelled
@@ -444,8 +450,11 @@ export default function MyActivitiesPage() {
 
   const eligibleActivities = useMemo(() => {
     const items = [];
-    serviceBookings.forEach((b) => {
-      if (b.status === 'Completed' && !hasReviewForActivity(reviews, 'service_booking', b.id)) {
+    effectiveBookings.forEach((b) => {
+      const isEligible = isDemonstrationMode
+        ? b.status === 'Completed' && !hasReviewForActivity(effectiveReviews, 'service_booking', b.id)
+        : Boolean(b.review_eligibility?.eligible) && !hasReviewForActivity(effectiveReviews, 'service_booking', b.id);
+      if (isEligible) {
         items.push({
           activity_id: b.id,
           activity_type: 'service_booking',
@@ -457,10 +466,13 @@ export default function MyActivitiesPage() {
         });
       }
     });
-    emergencyRequests.forEach((r) => {
+    effectiveRequests.forEach((r) => {
       const mechId = r.mechanic_id || r.mechanic?.id;
       const mechName = r.mechanic_name || r.mechanic?.name || 'Assigned Mechanic';
-      if (r.status === 'Completed' && mechId && !hasReviewForActivity(reviews, 'mechanic_request', r.id) && !hasReviewForActivity(reviews, 'assistance', r.id)) {
+      const isEligible = isDemonstrationMode
+        ? r.status === 'Completed' && mechId && !hasReviewForActivity(effectiveReviews, 'mechanic_request', r.id) && !hasReviewForActivity(effectiveReviews, 'assistance', r.id)
+        : Boolean(r.review_eligibility?.eligible) && mechId && !hasReviewForActivity(effectiveReviews, 'mechanic_request', r.id);
+      if (isEligible) {
         items.push({
           activity_id: r.id,
           activity_type: 'mechanic_request',
@@ -473,9 +485,10 @@ export default function MyActivitiesPage() {
       }
     });
     return items;
-  }, [serviceBookings, emergencyRequests, reviewedActivityIds]);
+  }, [isDemonstrationMode, effectiveBookings, effectiveRequests, effectiveReviews]);
 
   const filteredReviews = useMemo(() => {
+    if (!isDemonstrationMode) return liveReviews;
     const term = rvSearch.trim().toLowerCase();
     const list = reviews.filter((r) => {
       if (rvTargetType !== 'all' && r.target_type !== rvTargetType) return false;
@@ -495,7 +508,46 @@ export default function MyActivitiesPage() {
       const db = b.created_at || '';
       return rvSort === 'oldest' ? da.localeCompare(db) : db.localeCompare(da);
     });
-  }, [reviews, rvSearch, rvTargetType, rvRating, rvModeration, rvSort]);
+  }, [isDemonstrationMode, liveReviews, reviews, rvSearch, rvTargetType, rvRating, rvModeration, rvSort]);
+
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLiveReviewsLoading(true);
+      setLiveReviewsError('');
+      const params = {};
+      if (rvTargetType !== 'all') params.target_type = rvTargetType;
+      if (rvModeration !== 'all') params.status = rvModeration;
+      if (rvSearch.trim()) params.q = rvSearch.trim();
+
+      vehicleOwnerApi
+        .getReviews(params, { signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          const payload = res.data?.data || res.data || {};
+          const items = Array.isArray(payload.items) ? payload.items : [];
+          setLiveReviews(items.map((r) => ({
+            ...r,
+            provider_name: r.target_name || 'Provider',
+            activity_reference: r.activity_id,
+          })));
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+          setLiveReviews([]);
+          setLiveReviewsError(err?.response?.data?.message || 'Unable to load your reviews.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLiveReviewsLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isDemonstrationMode, rvTargetType, rvModeration, rvSearch, liveReviewsRetry]);
 
   const clearReviewFilters = () => {
     setRvSearch('');
@@ -608,11 +660,27 @@ export default function MyActivitiesPage() {
     setSelectedRequest(null);
   };
 
-  const handleReviewSubmit = (payload) => {
+  const handleReviewSubmit = async (payload) => {
     if (!isDemonstrationMode) {
-      showToast('Genuine review submission will be integrated in Phase 06.7.');
-      setReviewModal({ isOpen: false, mode: 'create', target: null });
-      return { error: 'Review persistence is pending Phase 06.7.' };
+      if (reviewModal.mode === 'edit' && reviewModal.target) {
+        const res = await vehicleOwnerApi.updateReview(reviewModal.target.id, payload);
+        showToast('Review updated and submitted for moderation.');
+        setLiveReviewsRetry((t) => t + 1);
+        return { success: true, review: res.data?.review };
+      }
+      const createPayload = {
+        activity_type: reviewModal.target?.activity_type,
+        activity_id: reviewModal.target?.activity_id,
+        rating: payload.rating,
+        title: payload.title,
+        comment: payload.comment,
+      };
+      const res = await vehicleOwnerApi.createReview(createPayload);
+      showToast('Review submitted (pending moderation).');
+      setLiveReviewsRetry((t) => t + 1);
+      setLiveBookingsRetry((t) => t + 1);
+      setLiveRequestsRetry((t) => t + 1);
+      return { success: true, review: res.data?.review };
     }
     if (reviewModal.mode === 'edit' && reviewModal.target) {
       updateReview(reviewModal.target.id, payload);
@@ -628,13 +696,21 @@ export default function MyActivitiesPage() {
     return result;
   };
 
-  const handleConfirmRemoveReview = () => {
+  const handleConfirmRemoveReview = async () => {
+    if (!removeReviewTarget) return;
     if (!isDemonstrationMode) {
-      showToast('Genuine review management will be integrated in Phase 06.7.');
-      setRemoveReviewTarget(null);
+      try {
+        await vehicleOwnerApi.removeReview(removeReviewTarget.id);
+        showToast('Review removed.');
+        setRemoveReviewTarget(null);
+        setLiveReviewsRetry((t) => t + 1);
+        setLiveBookingsRetry((t) => t + 1);
+        setLiveRequestsRetry((t) => t + 1);
+      } catch (err) {
+        showToast(err?.response?.data?.message || 'Unable to remove review.');
+      }
       return;
     }
-    if (!removeReviewTarget) return;
     removeReview(removeReviewTarget.id);
     showToast('Review removed from demonstration session.');
     setRemoveReviewTarget(null);
@@ -794,7 +870,7 @@ export default function MyActivitiesPage() {
           className={`vo-tab-btn ${activeTab === 'reviews' ? 'vo-tab-btn--active' : ''}`}
           onClick={() => switchTab('reviews')}
         >
-          My Reviews ({reviews.length})
+          My Reviews ({effectiveReviews.length})
         </button>
       </div>
 
@@ -1445,7 +1521,7 @@ export default function MyActivitiesPage() {
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', flexWrap: 'wrap', gap: '8px' }}>
               <span style={{ fontSize: '0.84rem', color: '#64748b' }}>
-                Showing <strong>{filteredReviews.length}</strong> of {reviews.length} review(s)
+                Showing <strong>{filteredReviews.length}</strong> of {effectiveReviews.length} review(s)
               </span>
               <button type="button" className="vo-btn vo-btn--secondary vo-btn--sm" onClick={clearReviewFilters}>
                 Clear Filters
@@ -1453,9 +1529,24 @@ export default function MyActivitiesPage() {
             </div>
           </div>
 
-          {reviews.length === 0 ? (
+          {!isDemonstrationMode && liveReviewsError && (
+            <div className="vo-empty" role="alert">
+              <p style={{ margin: '0 0 10px', color: '#b91c1c' }}>{liveReviewsError}</p>
+              <button type="button" className="vo-btn vo-btn--secondary vo-btn--sm" onClick={() => setLiveReviewsRetry((t) => t + 1)}>
+                Retry
+              </button>
+            </div>
+          )}
+
+          {!isDemonstrationMode && liveReviewsLoading ? (
+            <div className="vo-empty">Loading your reviews from Firestore...</div>
+          ) : effectiveReviews.length === 0 ? (
             <div className="vo-empty">
-              <p style={{ margin: 0 }}>You have not submitted any reviews in this session yet.</p>
+              <p style={{ margin: 0 }}>
+                {isDemonstrationMode
+                  ? 'You have not submitted any reviews in this session yet.'
+                  : 'You have not submitted any reviews yet.'}
+              </p>
             </div>
           ) : filteredReviews.length === 0 ? (
             <div className="vo-empty">

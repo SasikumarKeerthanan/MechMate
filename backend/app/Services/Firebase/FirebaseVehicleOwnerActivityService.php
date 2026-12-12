@@ -176,15 +176,10 @@ class FirebaseVehicleOwnerActivityService implements VehicleOwnerActivityService
     private function isEligibleCustomerDiagnosis(array $data): bool
     {
         $recordType = strtolower(trim((string) ($data['record_type'] ?? '')));
-        if ($recordType !== '' && in_array($recordType, self::INTERNAL_LOG_TYPES, true)) {
+        if ($recordType !== 'customer_diagnosis') {
             return false;
         }
-        if ($recordType !== '' && $recordType !== 'customer_diagnosis') {
-            return false;
-        }
-        // Admin-only seeded logs lack owner_uid/owner_id and cannot pass ownership,
-        // but we also guard explicitly against internal monitoring payloads.
-        if (empty($data['owner_uid'])) {
+        if (empty($data['owner_uid']) || empty($data['owner_id'])) {
             return false;
         }
 
@@ -394,25 +389,28 @@ class FirebaseVehicleOwnerActivityService implements VehicleOwnerActivityService
             return false;
         }
 
-        $parsed = strtotime($timestamp);
-        if ($parsed === false) {
+        try {
+            $tz = new \DateTimeZone('Asia/Colombo');
+            $dt = new \DateTimeImmutable($timestamp, $tz);
+            $parsed = $dt->getTimestamp();
+
+            if ($fromDate !== null && $fromDate !== '') {
+                $fromTs = (new \DateTimeImmutable($fromDate . ' 00:00:00', $tz))->getTimestamp();
+                if ($parsed < $fromTs) {
+                    return false;
+                }
+            }
+            if ($toDate !== null && $toDate !== '') {
+                $nextDayTs = (new \DateTimeImmutable($toDate . ' 00:00:00', $tz))->modify('+1 day')->getTimestamp();
+                if ($parsed >= $nextDayTs) {
+                    return false;
+                }
+            }
+
+            return true;
+        } catch (\Throwable) {
             return false;
         }
-
-        if ($fromDate !== null && $fromDate !== '') {
-            $fromTs = strtotime($fromDate . ' 00:00:00 UTC');
-            if ($fromTs !== false && $parsed < $fromTs) {
-                return false;
-            }
-        }
-        if ($toDate !== null && $toDate !== '') {
-            $toTs = strtotime($toDate . ' 23:59:59 UTC');
-            if ($toTs !== false && $parsed > $toTs) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private function paginateRecords(array $items, array $ownerContext, string $kind, array $filters): array

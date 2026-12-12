@@ -186,6 +186,23 @@ export const vehicleOwnerApi = {
   getServiceBooking: (id, config = {}) => api.get(`/vehicle-owner/service-bookings/${encodeURIComponent(id)}`, config),
   getMechanicRequests: (params = {}, config = {}) => api.get('/vehicle-owner/mechanic-requests', { params, ...config }),
   getMechanicRequest: (id, config = {}) => api.get(`/vehicle-owner/mechanic-requests/${encodeURIComponent(id)}`, config),
+  getReviews: (params = {}, config = {}) => api.get('/vehicle-owner/reviews', { params, ...config }),
+  getReview: (id, config = {}) => api.get(`/vehicle-owner/reviews/${encodeURIComponent(id)}`, config),
+  createReview: (payload) => api.post('/vehicle-owner/reviews', payload),
+  updateReview: (id, payload) => api.patch(`/vehicle-owner/reviews/${encodeURIComponent(id)}`, payload),
+  removeReview: (id) => api.delete(`/vehicle-owner/reviews/${encodeURIComponent(id)}`),
+  getInquiries: (params = {}, config = {}) => api.get('/vehicle-owner/inquiries', { params, ...config }),
+  getInquiry: (id, config = {}) => api.get(`/vehicle-owner/inquiries/${encodeURIComponent(id)}`, config),
+  createInquiry: (payload) => api.post('/vehicle-owner/inquiries', payload),
+  replyToInquiry: (id, payload) => api.post(`/vehicle-owner/inquiries/${encodeURIComponent(id)}/replies`, payload),
+  closeInquiry: (id) => api.patch(`/vehicle-owner/inquiries/${encodeURIComponent(id)}/close`),
+  getSupportTickets: (params = {}, config = {}) => api.get('/vehicle-owner/support-tickets', { params, ...config }),
+  getSupportTicket: (id, config = {}) => api.get(`/vehicle-owner/support-tickets/${encodeURIComponent(id)}`, config),
+  createSupportTicket: (payload) => api.post('/vehicle-owner/support-tickets', payload),
+  replyToSupportTicket: (id, payload) => api.post(`/vehicle-owner/support-tickets/${encodeURIComponent(id)}/replies`, payload),
+  closeSupportTicket: (id) => api.patch(`/vehicle-owner/support-tickets/${encodeURIComponent(id)}/close`),
+  getDashboard: (config = {}) => api.get('/vehicle-owner/dashboard', config),
+  getDashboardRecentActivities: (params = {}, config = {}) => api.get('/vehicle-owner/dashboard/recent-activities', { params, ...config }),
 };
 
 

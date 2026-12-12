@@ -123,6 +123,31 @@
 | VO-94 | Genuine active mechanic request presentation | Verified by build & inspection | `EmergencyAssistancePage` loads live active requests (`group: 'active'`) and warns if multiple active requests exist | Phase 06.6 / 17 |
 | VO-95 | Completed activity review eligibility | Passed automated testing | Exposes composite `(activity_type, activity_id)` `review_eligibility` strictly for `completed` activities with no existing review | Phase 06.6 / 06.7 |
 | VO-96 | Live diagnosis and activity history verification | Pending manual verification | Live browser and shared Firestore integration testing pending with authorised account | Manual QA |
+| VO-97 | Genuine review eligibility enforcement | Passed automated testing | Backend verifies actual `service_bookings` / `mechanic_requests` ownership & `completed` status inside transaction; rejects incomplete/cancelled/unowned activities | Phase 06.7 |
+| VO-98 | Transactional duplicate review prevention | Passed automated testing | Deterministic `rev_<sha256(owner_uid|activity_type|activity_id)>` document ID inside `$db->runTransaction()` prevents duplicates & delete-resubmit bypass | Phase 06.7 |
+| VO-99 | Review moderation and editing consistency | Passed automated testing | New/edited reviews default to `status: 'pending'`; soft-delete sets `status: 'removed'`; `provider_reply` object/string regression preserved | Phase 06.7 |
+| VO-100 | Public rating aggregate consistency | Verified by inspection & tests | `FirebaseVehicleOwnerProviderService` excludes `pending`, `hidden`, `flagged`, and `removed` reviews from public rating averages | Phase 06.5 / 06.7 |
+| VO-101 | Existing provider inquiry compatibility | Passed automated testing | Reuses `shop_inquiries`, `garage_inquiries`, and `mechanic_inquiries`; preserves `pending`/`responded`/`answered` provider statuses with additive `owner_closed` | Phase 06.7 |
+| VO-102 | Inquiry identity and participant ownership | Passed automated testing | Prefixed canonical IDs (`shop:<id>`, `garage:<id>`, `mechanic:<id>`) avoid ID collisions; verifies provider eligibility and part/service/activity ownership | Phase 06.7 |
+| VO-103 | Inquiry status compatibility | Passed automated testing | Maps `pending` → `Pending`, `responded`/`answered` → `Replied`, `owner_closed` → `Closed` without auto-resolving | Phase 06.7 |
+| VO-104 | Concurrent reply and closure safety | Passed automated testing | Inquiry & support ticket replies and closures run in `$db->runTransaction()`, writing replies to `messages` subcollections and rejecting replies after closure (`409`) | Phase 06.7 |
+| VO-105 | Support ticket persistence and ownership | Passed automated testing | Owner-scoped `support_tickets` CRUD/reply/close with `owner_uid`/`owner_id` checks and related activity ownership verification | Phase 06.7 |
+| VO-106 | Support ticket status consistency | Passed automated testing | Supports canonical `open`, `in_progress`, `awaiting_response`, `resolved`, `closed` states; prevents staff impersonation | Phase 06.7 |
+| VO-107 | Communication attachment delivery limitations | Deferred to Phase 18 | Live mode submits text-only messages and communicates pending Phase 18 attachment uploads honestly without fake URLs | Phase 18 |
+| VO-108 | Cross-role communication & notification limitations | Deferred to Phase 18 | Provider/admin real-time inbox notifications & push/email delivery remain deferred to Phase 18 | Phase 18 |
+| VO-109 | Genuine review & communication live verification | Pending manual verification | Live browser & shared Firestore integration testing pending with authorised account | Manual QA |
+| VO-110 | Genuine Dashboard summary accuracy | Passed automated testing | `GET /api/vehicle-owner/dashboard` aggregates owner-scoped counts cleanly and excludes `monitoring` logs & `removed` reviews | Phase 06.8 |
+| VO-111 | Complete count vs bounded subset handling | Passed automated testing | Returns `null` (`is_bounded: true`) when collection reaches scan limit instead of showing misleading partial totals | Phase 06.8 / 09 |
+| VO-112 | Recent activity aggregation | Passed automated testing | Merges & sorts owner-scoped records descending with deterministic tie-breakers | Phase 06.8 |
+| VO-113 | Genuine recommendation availability | Verified by inspection & tests | Reports `recommendations.available: false` with Phase 14–16 dependency notice | Phases 14–16 |
+| VO-114 | Notification demonstration data isolation | Verified by source inspection | `VehicleOwnerLayout` & `VehicleOwnerContext` show no demo notifications/activities when `!isDemonstrationMode` | Phase 06.8 / 18 |
+| VO-115 | Dashboard state synchronisation | Verified by build & inspection | `dashboardVersion` / `invalidateDashboard()` in `VehicleOwnerContext` refreshes Dashboard on mutations | Phase 06.8 |
+| VO-116 | Complete cross-page navigation | Verified by source inspection | All 9 pages & query parameters (`vehicleId`, `diagnosisId`, `partId`, `providerId`, `bookingId`, `requestId`, `inquiryId`, `ticketId`) resolve safely | Phase 06.8 |
+| VO-117 | Production demonstration data audit | Passed automated testing | `import.meta.env.DEV && import.meta.env.VITE_ENABLE_VO_DEMO === 'true'` enforced; live errors never fall back to demo fixtures | Phase 06.8 |
+| VO-118 | Vehicle Owner API security verification | Passed automated testing | All 53 `/api/vehicle-owner/*` endpoints require `firebase.auth`, `role:Vehicle Owner`, verified email, and `VehicleOwnerAuth` ownership | Phase 06.8 |
+| VO-119 | Consolidated Firestore index requirements | Deferred to Phase 09 | Documented proposed composite indexes across all owner-scoped queries without automatic deployment | Phase 09 |
+| VO-120 | Final nine-page integration verification | Verified by build & unit tests | All 9 pages integrated with live APIs and clean production build (`183 modules`) | Phase 06.8 |
+| VO-121 | Final live Firestore & browser verification | Pending manual verification | Live browser & shared Firestore integration testing pending authorised test session | Manual QA |
 
 ## 4. Pending Manual Browser Verification Checklist
 

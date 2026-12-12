@@ -302,8 +302,8 @@ export default function VehicleOwnerLayout() {
               {showNotifications && (
                 <div className="vo-dropdown-menu" role="region" aria-label="Notifications">
                   <div className="vo-dropdown-head">
-                    <h4>Notifications (Demo)</h4>
-                    {unreadCount > 0 && (
+                    <h4>{isDemonstrationMode ? 'Notifications (Demo)' : 'Notifications'}</h4>
+                    {isDemonstrationMode && unreadCount > 0 && (
                       <button
                         type="button"
                         className="vo-dropdown-action"
@@ -314,7 +314,11 @@ export default function VehicleOwnerLayout() {
                     )}
                   </div>
                   <div className="vo-notif-list">
-                    {notifications.length === 0 ? (
+                    {!isDemonstrationMode ? (
+                      <div style={{ padding: '20px', textAlign: 'center', fontSize: '0.84rem', color: '#64748b' }}>
+                        Real-time notifications will be integrated in Phase 18.
+                      </div>
+                    ) : notifications.length === 0 ? (
                       <div style={{ padding: '20px', textAlign: 'center', fontSize: '0.84rem', color: '#64748b' }}>
                         No notifications right now.
                       </div>

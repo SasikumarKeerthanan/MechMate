@@ -75,24 +75,32 @@ export function VehicleOwnerProvider({ children }) {
     DEMO_MODE_ENABLED ? DEMO_COMPLETED_MECHANIC_REQUESTS : []
   );
   const [reviews, setReviews] = useState(() => (DEMO_MODE_ENABLED ? DEMO_REVIEWS : []));
-  const [recentActivities, setRecentActivities] = useState([
-    {
-      id: 'act-init-1',
-      type: 'vehicle_added',
-      title: 'Demonstration garage loaded',
-      detail: 'Sample vehicles initialised for Phase 05.1 preview.',
-      date: '2026-12-12',
-      status: 'Demo',
-    },
-    {
-      id: 'act-init-2',
-      type: 'diagnosis',
-      title: 'Sample diagnosis record',
-      detail: 'Daily Commuter — Brake inspection note (Demo).',
-      date: '2026-12-08',
-      status: 'Demo',
-    },
-  ]);
+  const [recentActivities, setRecentActivities] = useState(() =>
+    DEMO_MODE_ENABLED
+      ? [
+          {
+            id: 'act-init-1',
+            type: 'vehicle_added',
+            title: 'Demonstration garage loaded',
+            detail: 'Sample vehicles initialised for Phase 05.1 preview.',
+            date: '2026-12-12',
+            status: 'Demo',
+          },
+          {
+            id: 'act-init-2',
+            type: 'diagnosis',
+            title: 'Sample diagnosis record',
+            detail: 'Daily Commuter — Brake inspection note (Demo).',
+            date: '2026-12-08',
+            status: 'Demo',
+          },
+        ]
+      : []
+  );
+  const [dashboardVersion, setDashboardVersion] = useState(0);
+  const invalidateDashboard = useCallback(() => {
+    setDashboardVersion((v) => v + 1);
+  }, []);
   const [notifications, setNotifications] = useState(() =>
     DEMO_MODE_ENABLED ? DEMO_NOTIFICATIONS : []
   );
@@ -158,6 +166,17 @@ export function VehicleOwnerProvider({ children }) {
       };
     });
     setPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
+    setRecentActivities(DEMO_MODE_ENABLED ? [
+      {
+        id: 'act-init-1',
+        type: 'vehicle_added',
+        title: 'Demonstration garage loaded',
+        detail: 'Sample vehicles initialised for Phase 05.1 preview.',
+        date: '2026-12-12',
+        status: 'Demo',
+      },
+    ] : []);
+    setDashboardVersion(0);
   }, [sessionKey]);
 
   // Clean up any temporary object URLs on unmount
@@ -1062,6 +1081,8 @@ export function VehicleOwnerProvider({ children }) {
         loadAuthenticatedAvatar,
         updatePreferences,
         resetPreferences,
+        dashboardVersion,
+        invalidateDashboard,
       }}
     >
       {children}

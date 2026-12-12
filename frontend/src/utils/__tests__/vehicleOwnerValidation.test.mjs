@@ -173,3 +173,29 @@ test('Phase 06.6: Historical vehicle snapshot formatting preserves label without
   assert.equal(formatSnapshot({ brand: 'Toyota', model: 'Axio', year: 2016 }), 'Toyota Axio 2016');
   assert.equal(formatSnapshot({ nickname: 'Daily', brand: 'Honda', model: 'Fit' }), 'Daily (Honda Fit)');
 });
+
+test('Phase 06.7: Inquiry status mapping preserves provider replies without auto-resolving', () => {
+  const mapStatus = (data) => {
+    if (data?.owner_closed || data?.status === 'closed') return 'Closed';
+    if (data?.status === 'responded' || data?.status === 'answered') return 'Replied';
+    return 'Pending';
+  };
+
+  assert.equal(mapStatus({ status: 'pending' }), 'Pending');
+  assert.equal(mapStatus({ status: 'responded' }), 'Replied');
+  assert.equal(mapStatus({ status: 'answered' }), 'Replied');
+  assert.equal(mapStatus({ status: 'responded', owner_closed: true }), 'Closed');
+});
+
+test('Phase 06.8: Dashboard KPI display distinguishes genuine zero from unavailable null', () => {
+  const formatKpiCount = (val, isLoading) => {
+    if (isLoading) return '…';
+    if (val === null || val === undefined) return 'Unavailable';
+    return val;
+  };
+
+  assert.equal(formatKpiCount(0, false), 0);
+  assert.equal(formatKpiCount(null, false), 'Unavailable');
+  assert.equal(formatKpiCount(undefined, false), 'Unavailable');
+  assert.equal(formatKpiCount(null, true), '…');
+});

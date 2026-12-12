@@ -212,4 +212,27 @@ Route::prefix('vehicle-owner')->middleware(['firebase.auth', 'role:Vehicle Owner
     Route::get('/service-bookings/{id}',              [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerActivityController::class, 'showServiceBooking']);
     Route::get('/mechanic-requests',                  [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerActivityController::class, 'mechanicRequests']);
     Route::get('/mechanic-requests/{id}',             [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerActivityController::class, 'showMechanicRequest']);
+
+    // Phase 06.7: Reviews, Provider Inquiries & Support Tickets
+    Route::get('/reviews',                            [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerReviewController::class, 'index']);
+    Route::post('/reviews',                           [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerReviewController::class, 'store']);
+    Route::get('/reviews/{id}',                       [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerReviewController::class, 'show']);
+    Route::patch('/reviews/{id}',                     [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerReviewController::class, 'update']);
+    Route::delete('/reviews/{id}',                    [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerReviewController::class, 'destroy']);
+
+    Route::get('/inquiries',                          [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'inquiries']);
+    Route::post('/inquiries',                         [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'storeInquiry']);
+    Route::get('/inquiries/{id}',                     [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'showInquiry']);
+    Route::post('/inquiries/{id}/replies',            [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'replyToInquiry']);
+    Route::patch('/inquiries/{id}/close',             [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'closeInquiry']);
+
+    Route::get('/support-tickets',                    [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'supportTickets']);
+    Route::post('/support-tickets',                   [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'storeSupportTicket']);
+    Route::get('/support-tickets/{id}',               [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'showSupportTicket']);
+    Route::post('/support-tickets/{id}/replies',      [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'replyToSupportTicket']);
+    Route::patch('/support-tickets/{id}/close',       [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerCommunicationController::class, 'closeSupportTicket']);
+
+    // Phase 06.8: Dashboard Summary & Recent Activities (Read-Only)
+    Route::get('/dashboard',                          [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerDashboardController::class, 'summary']);
+    Route::get('/dashboard/recent-activities',        [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerDashboardController::class, 'recentActivities']);
 });

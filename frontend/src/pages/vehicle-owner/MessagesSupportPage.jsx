@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
+import { vehicleOwnerApi } from '../../api/services';
 import {
   DEMO_FAQS,
   DEMO_MECHANICS,
@@ -93,6 +94,22 @@ export default function MessagesSupportPage() {
   const [newInquiryModal, setNewInquiryModal] = useState({ isOpen: false, context: null });
   const [newTicketOpen, setNewTicketOpen] = useState(false);
 
+  // --- Live API State (!isDemonstrationMode) ---
+  const [liveInquiries, setLiveInquiries] = useState([]);
+  const [liveInquiriesLoading, setLiveInquiriesLoading] = useState(false);
+  const [liveInquiriesError, setLiveInquiriesError] = useState('');
+  const [liveInquiriesRetry, setLiveInquiriesRetry] = useState(0);
+  const [liveActiveInquiryDetail, setLiveActiveInquiryDetail] = useState(null);
+
+  const [liveTickets, setLiveTickets] = useState([]);
+  const [liveTicketsLoading, setLiveTicketsLoading] = useState(false);
+  const [liveTicketsError, setLiveTicketsError] = useState('');
+  const [liveTicketsRetry, setLiveTicketsRetry] = useState(0);
+  const [liveActiveTicketDetail, setLiveActiveTicketDetail] = useState(null);
+
+  const effectiveInquiries = isDemonstrationMode ? inquiries : liveInquiries;
+  const effectiveTickets = isDemonstrationMode ? supportTickets : liveTickets;
+
   // --- Reply states ---
   const [inqReplyText, setInqReplyText] = useState('');
   const [inqReplyError, setInqReplyError] = useState('');
@@ -124,6 +141,124 @@ export default function MessagesSupportPage() {
     }
 
     const qInqId = searchParams.get('inquiryId');
+    const qTktId = searchParams.get('ticketId');
+    const partId = searchParams.get('partId');
+    const providerId = searchParams.get('providerId');
+    const bookingId = searchParams.get('bookingId');
+    const requestId = searchParams.get('requestId');
+    const vehicleId = searchParams.get('vehicleId');
+
+    if (!isDemonstrationMode) {
+      let cancelled = false;
+      if (qInqId) {
+        setActiveTab('inquiries');
+        setSelectedInquiryId(qInqId);
+      } else if (qTktId) {
+        setActiveTab('tickets');
+        setSelectedTicketId(qTktId);
+      } else if (partId) {
+        vehicleOwnerApi
+          .getSparePart(partId)
+          .then((res) => {
+            if (cancelled) return;
+            const part = res.data?.part || res.data?.data?.part;
+            if (!part) throw new Error('missing');
+            setActiveTab('inquiries');
+            setNewInquiryModal({
+              isOpen: true,
+              context: {
+                providerType: 'shop',
+                providerId: part.shop_id,
+                related_type: 'spare_part',
+                related_id: part.id,
+                related_label: `${part.name}${part.part_number ? ` (${part.part_number})` : ''}`,
+                vehicle_id: vehicleId || '',
+                subject: `Inquiry about ${part.name}`,
+                message: `Hello, could you confirm availability and compatibility for ${part.name}?`,
+              },
+            });
+          })
+          .catch(() => {
+            if (!cancelled) setContextWarning('The selected spare part could not be resolved.');
+          });
+      } else if (bookingId) {
+        vehicleOwnerApi
+          .getServiceBooking(bookingId)
+          .then((res) => {
+            if (cancelled) return;
+            const booking = res.data?.booking || res.data?.data?.booking;
+            if (!booking || !booking.provider_id) throw new Error('missing');
+            setActiveTab('inquiries');
+            setNewInquiryModal({
+              isOpen: true,
+              context: {
+                providerType: 'garage',
+                providerId: booking.provider_id,
+                related_type: 'booking',
+                related_id: booking.id,
+                related_label: `Booking ${booking.reference_no || booking.id}`,
+                vehicle_id: booking.vehicle_id || vehicleId || '',
+                subject: `Inquiry regarding booking ${booking.reference_no || booking.id}`,
+                message: `Hello, I have a question regarding my booking (${booking.reference_no || booking.id}).`,
+              },
+            });
+          })
+          .catch(() => {
+            if (!cancelled) setContextWarning('The selected service booking could not be resolved.');
+          });
+      } else if (requestId) {
+        vehicleOwnerApi
+          .getMechanicRequest(requestId)
+          .then((res) => {
+            if (cancelled) return;
+            const req = res.data?.mechanic_request || res.data?.data?.mechanic_request;
+            if (!req || !req.mechanic_id) throw new Error('missing');
+            setActiveTab('inquiries');
+            setNewInquiryModal({
+              isOpen: true,
+              context: {
+                providerType: 'mechanic',
+                providerId: req.mechanic_id,
+                related_type: 'emergency_request',
+                related_id: req.id,
+                related_label: `Request ${req.reference_no || req.id}`,
+                vehicle_id: req.vehicle_id || vehicleId || '',
+                subject: `Inquiry regarding assistance request ${req.reference_no || req.id}`,
+                message: `Hello, I am following up on my assistance request (${req.reference_no || req.id}).`,
+              },
+            });
+          })
+          .catch(() => {
+            if (!cancelled) setContextWarning('The selected mechanic request or assigned mechanic could not be resolved.');
+          });
+      } else if (providerId) {
+        vehicleOwnerApi
+          .getProvider(providerId)
+          .then((res) => {
+            if (cancelled) return;
+            const prov = res.data?.provider || res.data?.data?.provider;
+            if (!prov) throw new Error('missing');
+            setActiveTab('inquiries');
+            setNewInquiryModal({
+              isOpen: true,
+              context: {
+                providerType: prov.provider_type || 'garage',
+                providerId: prov.id,
+                vehicle_id: vehicleId || '',
+                subject: `General inquiry for ${prov.business_name || prov.name}`,
+                message: '',
+              },
+            });
+          })
+          .catch(() => {
+            if (!cancelled) setContextWarning('The selected provider is unavailable or could not be found.');
+          });
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+
     if (qInqId) {
       const found = inquiries.find((i) => i.id === qInqId);
       if (found) {
@@ -136,7 +271,6 @@ export default function MessagesSupportPage() {
       return;
     }
 
-    const qTktId = searchParams.get('ticketId');
     if (qTktId) {
       const found = supportTickets.find((tk) => tk.id === qTktId);
       if (found) {
@@ -148,12 +282,6 @@ export default function MessagesSupportPage() {
       }
       return;
     }
-
-    const partId = searchParams.get('partId');
-    const providerId = searchParams.get('providerId');
-    const bookingId = searchParams.get('bookingId');
-    const requestId = searchParams.get('requestId');
-    const vehicleId = searchParams.get('vehicleId');
 
     if (partId) {
       const part = DEMO_SPARE_PARTS.find((p) => p.id === partId);
@@ -238,7 +366,7 @@ export default function MessagesSupportPage() {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, isDemonstrationMode]);
 
   const switchTab = (tab) => {
     setActiveTab(tab);
@@ -247,6 +375,7 @@ export default function MessagesSupportPage() {
 
   // --- Filtered Inquiries ---
   const filteredInquiries = useMemo(() => {
+    if (!isDemonstrationMode) return liveInquiries;
     const term = inqSearch.trim().toLowerCase();
     const list = inquiries.filter((i) => {
       if (inqCategory !== 'all' && i.provider_type !== inqCategory) return false;
@@ -265,13 +394,17 @@ export default function MessagesSupportPage() {
         ? (a.updated_at || '').localeCompare(b.updated_at || '')
         : (b.updated_at || '').localeCompare(a.updated_at || '')
     );
-  }, [inquiries, inqSearch, inqCategory, inqStatus, inqUnreadOnly, inqSort]);
+  }, [isDemonstrationMode, liveInquiries, inquiries, inqSearch, inqCategory, inqStatus, inqUnreadOnly, inqSort]);
 
-  const activeInquiry =
-    inquiries.find((i) => i.id === selectedInquiryId) || filteredInquiries[0] || null;
+  const activeInquiry = isDemonstrationMode
+    ? (inquiries.find((i) => i.id === selectedInquiryId) || filteredInquiries[0] || null)
+    : (liveActiveInquiryDetail && liveActiveInquiryDetail.id === (selectedInquiryId || filteredInquiries[0]?.id)
+        ? liveActiveInquiryDetail
+        : (filteredInquiries.find((i) => i.id === selectedInquiryId) || filteredInquiries[0] || null));
 
   // --- Filtered Support Tickets ---
   const filteredTickets = useMemo(() => {
+    if (!isDemonstrationMode) return liveTickets;
     const term = tktSearch.trim().toLowerCase();
     const list = supportTickets.filter((t) => {
       if (tktCategory !== 'all' && t.category !== tktCategory) return false;
@@ -289,22 +422,156 @@ export default function MessagesSupportPage() {
         ? (a.updated_at || '').localeCompare(b.updated_at || '')
         : (b.updated_at || '').localeCompare(a.updated_at || '')
     );
-  }, [supportTickets, tktSearch, tktCategory, tktPriority, tktStatus, tktSort]);
+  }, [isDemonstrationMode, liveTickets, supportTickets, tktSearch, tktCategory, tktPriority, tktStatus, tktSort]);
 
-  const activeTicket =
-    supportTickets.find((t) => t.id === selectedTicketId) || filteredTickets[0] || null;
+  const activeTicket = isDemonstrationMode
+    ? (supportTickets.find((t) => t.id === selectedTicketId) || filteredTickets[0] || null)
+    : (liveActiveTicketDetail && liveActiveTicketDetail.id === (selectedTicketId || filteredTickets[0]?.id)
+        ? liveActiveTicketDetail
+        : (filteredTickets.find((t) => t.id === selectedTicketId) || filteredTickets[0] || null));
+
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLiveInquiriesLoading(true);
+      setLiveInquiriesError('');
+      const params = {};
+      if (inqCategory !== 'all') params.provider_type = inqCategory;
+      if (inqStatus !== 'all') params.status = inqStatus;
+      if (inqSearch.trim()) params.q = inqSearch.trim();
+
+      vehicleOwnerApi
+        .getInquiries(params, { signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          const payload = res.data?.data || res.data || {};
+          const items = Array.isArray(payload.items) ? payload.items : [];
+          setLiveInquiries(items.map((i) => ({ ...i, reference_no: i.raw_id || i.id })));
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+          setLiveInquiries([]);
+          setLiveInquiriesError(err?.response?.data?.message || 'Unable to load provider inquiries.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLiveInquiriesLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isDemonstrationMode, inqCategory, inqStatus, inqSearch, liveInquiriesRetry]);
+
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    const targetId = selectedInquiryId || liveInquiries[0]?.id;
+    if (!targetId) {
+      setLiveActiveInquiryDetail(null);
+      return;
+    }
+    const controller = new AbortController();
+    vehicleOwnerApi
+      .getInquiry(targetId, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const inq = res.data?.inquiry || res.data?.data?.inquiry;
+        if (inq) setLiveActiveInquiryDetail({ ...inq, reference_no: inq.raw_id || inq.id });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isDemonstrationMode, selectedInquiryId, liveInquiries]);
+
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLiveTicketsLoading(true);
+      setLiveTicketsError('');
+      const params = {};
+      if (tktCategory !== 'all') params.category = tktCategory;
+      if (tktPriority !== 'all') params.priority = tktPriority;
+      if (tktStatus !== 'all') params.status = tktStatus;
+      if (tktSearch.trim()) params.q = tktSearch.trim();
+
+      vehicleOwnerApi
+        .getSupportTickets(params, { signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          const payload = res.data?.data || res.data || {};
+          const items = Array.isArray(payload.items) ? payload.items : [];
+          setLiveTickets(items.map((t) => ({ ...t, reference_no: t.ticket_reference || t.id })));
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+          setLiveTickets([]);
+          setLiveTicketsError(err?.response?.data?.message || 'Unable to load support tickets.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLiveTicketsLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isDemonstrationMode, tktCategory, tktPriority, tktStatus, tktSearch, liveTicketsRetry]);
+
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    const targetId = selectedTicketId || liveTickets[0]?.id;
+    if (!targetId) {
+      setLiveActiveTicketDetail(null);
+      return;
+    }
+    const controller = new AbortController();
+    vehicleOwnerApi
+      .getSupportTicket(targetId, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const tk = res.data?.ticket || res.data?.data?.ticket;
+        if (tk) setLiveActiveTicketDetail({ ...tk, reference_no: tk.ticket_reference || tk.id });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isDemonstrationMode, selectedTicketId, liveTickets]);
 
   // --- Summary Counts ---
-  const unreadInquiriesCount = inquiries.filter((i) => i.unread_reply).length;
-  const openTicketsCount = supportTickets.filter((t) => t.status === 'Open').length;
-  const inProgressTicketsCount = supportTickets.filter((t) => t.status === 'In Progress').length;
-  const awaitingTicketsCount = supportTickets.filter((t) => t.status === 'Awaiting Response').length;
-  const resolvedTicketsCount = supportTickets.filter(
+  const unreadInquiriesCount = effectiveInquiries.filter((i) => i.unread_reply).length;
+  const openTicketsCount = effectiveTickets.filter((t) => t.status === 'Open').length;
+  const inProgressTicketsCount = effectiveTickets.filter((t) => t.status === 'In Progress').length;
+  const awaitingTicketsCount = effectiveTickets.filter((t) => t.status === 'Awaiting Response').length;
+  const resolvedTicketsCount = effectiveTickets.filter(
     (t) => t.status === 'Resolved' || t.status === 'Closed'
   ).length;
 
   // --- Handlers ---
-  const handleCreateInquiry = (payload) => {
+  const handleCreateInquiry = async (payload) => {
+    if (!isDemonstrationMode) {
+      try {
+        const res = await vehicleOwnerApi.createInquiry({
+          provider_type: payload.provider_type,
+          provider_id: payload.provider_id,
+          subject: payload.subject,
+          message: payload.message,
+          part_id: payload.related_type === 'spare_part' ? payload.related_id : undefined,
+          booking_id: payload.related_type === 'booking' ? payload.related_id : undefined,
+          request_id: payload.related_type === 'emergency_request' ? payload.related_id : undefined,
+          vehicle_id: payload.vehicle_id || undefined,
+        });
+        const created = res.data?.inquiry;
+        setNewInquiryModal({ isOpen: false, context: null });
+        if (created) setSelectedInquiryId(created.id);
+        setLiveInquiriesRetry((t) => t + 1);
+        showToast('Provider inquiry sent.');
+        return { success: true };
+      } catch (err) {
+        return { error: err?.response?.data?.message || 'Unable to create inquiry.' };
+      }
+    }
     const { inquiry } = createInquiry(payload);
     setNewInquiryModal({ isOpen: false, context: null });
     if (inquiry) {
@@ -314,7 +581,7 @@ export default function MessagesSupportPage() {
     return { success: true };
   };
 
-  const handleSendInquiryReply = (e) => {
+  const handleSendInquiryReply = async (e) => {
     e.preventDefault();
     if (!activeInquiry) return;
     const text = inqReplyText.trim();
@@ -324,6 +591,20 @@ export default function MessagesSupportPage() {
     }
     if (text.length > 1000) {
       setInqReplyError('Reply cannot exceed 1000 characters.');
+      return;
+    }
+    if (!isDemonstrationMode) {
+      try {
+        const res = await vehicleOwnerApi.replyToInquiry(activeInquiry.id, { message: text });
+        const updated = res.data?.inquiry;
+        if (updated) setLiveActiveInquiryDetail({ ...updated, reference_no: updated.raw_id || updated.id });
+        setInqReplyError('');
+        setInqReplyText('');
+        setLiveInquiriesRetry((t) => t + 1);
+        showToast('Reply sent.');
+      } catch (err) {
+        setInqReplyError(err?.response?.data?.message || 'Unable to send reply.');
+      }
       return;
     }
     const result = replyToInquiry(activeInquiry.id, text);
@@ -336,16 +617,35 @@ export default function MessagesSupportPage() {
     showToast('Reply added to demonstration inquiry.');
   };
 
-  const handleCreateTicket = (payload) => {
+  const handleCreateTicket = async (payload) => {
+    if (!isDemonstrationMode) {
+      try {
+        const res = await vehicleOwnerApi.createSupportTicket({
+          subject: payload.subject,
+          category: payload.category,
+          priority: payload.priority,
+          description: payload.description,
+        });
+        const created = res.data?.ticket;
+        setNewTicketOpen(false);
+        if (created) setSelectedTicketId(created.id);
+        setLiveTicketsRetry((t) => t + 1);
+        showToast(`Support ticket ${created?.ticket_reference || ''} created.`);
+        return { success: true };
+      } catch (err) {
+        return { error: err?.response?.data?.message || 'Unable to create support ticket.' };
+      }
+    }
     const { ticket } = createSupportTicket(payload);
     setNewTicketOpen(false);
     if (ticket) {
       setSelectedTicketId(ticket.id);
       showToast(`Support ticket ${ticket.reference_no} created in demonstration mode.`);
     }
+    return { success: true };
   };
 
-  const handleSendTicketReply = (e) => {
+  const handleSendTicketReply = async (e) => {
     e.preventDefault();
     if (!activeTicket) return;
     const text = tktReplyText.trim();
@@ -357,6 +657,20 @@ export default function MessagesSupportPage() {
       setTktReplyError('Reply cannot exceed 1000 characters.');
       return;
     }
+    if (!isDemonstrationMode) {
+      try {
+        const res = await vehicleOwnerApi.replyToSupportTicket(activeTicket.id, { message: text });
+        const updated = res.data?.ticket;
+        if (updated) setLiveActiveTicketDetail({ ...updated, reference_no: updated.ticket_reference || updated.id });
+        setTktReplyError('');
+        setTktReplyText('');
+        setLiveTicketsRetry((t) => t + 1);
+        showToast('Reply sent.');
+      } catch (err) {
+        setTktReplyError(err?.response?.data?.message || 'Unable to send reply.');
+      }
+      return;
+    }
     const result = replyToSupportTicket(activeTicket.id, text);
     if (result?.error) {
       setTktReplyError(result.error);
@@ -365,6 +679,40 @@ export default function MessagesSupportPage() {
     setTktReplyError('');
     setTktReplyText('');
     showToast('Reply added to demonstration support ticket.');
+  };
+
+  const handleCloseInquiry = async (id) => {
+    if (!isDemonstrationMode) {
+      try {
+        const res = await vehicleOwnerApi.closeInquiry(id);
+        const updated = res.data?.inquiry;
+        if (updated) setLiveActiveInquiryDetail({ ...updated, reference_no: updated.raw_id || updated.id });
+        setLiveInquiriesRetry((t) => t + 1);
+        showToast('Inquiry closed.');
+      } catch (err) {
+        showToast(err?.response?.data?.message || 'Unable to close inquiry.');
+      }
+      return;
+    }
+    closeInquiry(id);
+    showToast(`Inquiry ${activeInquiry?.reference_no || id} closed in demonstration mode.`);
+  };
+
+  const handleCloseTicket = async (id) => {
+    if (!isDemonstrationMode) {
+      try {
+        const res = await vehicleOwnerApi.closeSupportTicket(id);
+        const updated = res.data?.ticket;
+        if (updated) setLiveActiveTicketDetail({ ...updated, reference_no: updated.ticket_reference || updated.id });
+        setLiveTicketsRetry((t) => t + 1);
+        showToast('Support ticket closed.');
+      } catch (err) {
+        showToast(err?.response?.data?.message || 'Unable to close support ticket.');
+      }
+      return;
+    }
+    closeSupportTicket(id);
+    showToast(`Ticket ${activeTicket?.reference_no || id} closed in demonstration mode.`);
   };
 
   return (
@@ -661,10 +1009,7 @@ export default function MessagesSupportPage() {
                       <button
                         type="button"
                         className="vo-btn vo-btn--secondary vo-btn--sm"
-                        onClick={() => {
-                          closeInquiry(activeInquiry.id);
-                          showToast(`Inquiry ${activeInquiry.reference_no} closed in demonstration mode.`);
-                        }}
+                        onClick={() => handleCloseInquiry(activeInquiry.id)}
                       >
                         Close Inquiry
                       </button>
@@ -945,10 +1290,7 @@ export default function MessagesSupportPage() {
                       <button
                         type="button"
                         className="vo-btn vo-btn--secondary vo-btn--sm"
-                        onClick={() => {
-                          closeSupportTicket(activeTicket.id);
-                          showToast(`Ticket ${activeTicket.reference_no} closed in demonstration mode.`);
-                        }}
+                        onClick={() => handleCloseTicket(activeTicket.id)}
                       >
                         Close Ticket
                       </button>

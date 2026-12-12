@@ -1,8 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
+import { vehicleOwnerApi } from '../../api/services';
 import './VehicleOwnerPages.css';
+
+function formatKpiCount(val, isLoading) {
+  if (isLoading) return '…';
+  if (val === null || val === undefined) return 'Unavailable';
+  return val;
+}
 
 export default function VehicleOwnerDashboard() {
   const { user } = useAuth();
@@ -14,14 +21,63 @@ export default function VehicleOwnerDashboard() {
     diagnosisRecords,
     recentActivities,
     recommendations,
+    dashboardVersion,
   } = useVehicleOwner();
 
-  const firstName = (user?.name || 'Vehicle Owner').split(' ')[0];
+  const [liveSummary, setLiveSummary] = useState(null);
+  const [liveRecentActivities, setLiveRecentActivities] = useState([]);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState('');
+  const [liveRetry, setLiveRetry] = useState(0);
+
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    const controller = new AbortController();
+    setLiveLoading(true);
+    setLiveError('');
+
+    Promise.all([
+      vehicleOwnerApi.getDashboard({ signal: controller.signal }),
+      vehicleOwnerApi.getDashboardRecentActivities({ limit: 6 }, { signal: controller.signal }),
+    ])
+      .then(([sumRes, actRes]) => {
+        if (controller.signal.aborted) return;
+        setLiveSummary(sumRes.data?.dashboard || sumRes.data?.data?.dashboard || null);
+        const acts = actRes.data?.items || actRes.data?.data?.items || [];
+        setLiveRecentActivities(Array.isArray(acts) ? acts : []);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+        setLiveSummary(null);
+        setLiveRecentActivities([]);
+        setLiveError(err?.response?.data?.message || 'Unable to load dashboard summary.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLiveLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [isDemonstrationMode, dashboardVersion, liveRetry]);
+
+  const firstName = (liveSummary?.owner?.name || user?.name || 'Vehicle Owner').split(' ')[0];
 
   // Prioritise default vehicle first, show up to 3 in preview
   const previewVehicles = [...vehicles]
     .sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)))
     .slice(0, 3);
+
+  const vehicleCountDisplay = isDemonstrationMode
+    ? vehicles.length
+    : formatKpiCount(liveSummary?.vehicles?.total_active ?? vehicles.length, liveLoading && !liveSummary);
+  const activeReqCountDisplay = isDemonstrationMode
+    ? activeRequests.length
+    : formatKpiCount(liveSummary?.mechanic_requests?.active_count, liveLoading && !liveSummary);
+  const bookingCountDisplay = isDemonstrationMode
+    ? serviceBookings.length
+    : formatKpiCount(liveSummary?.service_bookings?.upcoming_count, liveLoading && !liveSummary);
+  const diagCountDisplay = isDemonstrationMode
+    ? diagnosisRecords.length
+    : formatKpiCount(liveSummary?.diagnoses?.eligible_count, liveLoading && !liveSummary);
 
   return (
     <div className="vo-page">
@@ -32,6 +88,15 @@ export default function VehicleOwnerDashboard() {
             summaries below use isolated frontend demonstration data until Phase 06 backend APIs are connected.
           </span>
           <span className="vo-badge vo-badge--blue">Frontend Preview</span>
+        </div>
+      )}
+
+      {!isDemonstrationMode && liveError && (
+        <div className="vo-empty-state" role="alert">
+          <p style={{ margin: '0 0 10px', color: '#b91c1c' }}>{liveError}</p>
+          <button type="button" className="vo-btn vo-btn--secondary vo-btn--sm" onClick={() => setLiveRetry((t) => t + 1)}>
+            Retry
+          </button>
         </div>
       )}
 
@@ -66,7 +131,7 @@ export default function VehicleOwnerDashboard() {
             </svg>
           </span>
           <div>
-            <div className="vo-kpi-value">{vehicles.length}</div>
+            <div className="vo-kpi-value">{vehicleCountDisplay}</div>
             <div className="vo-kpi-label">My Vehicles</div>
           </div>
         </Link>
@@ -81,7 +146,7 @@ export default function VehicleOwnerDashboard() {
             </svg>
           </span>
           <div>
-            <div className="vo-kpi-value">{activeRequests.length}</div>
+            <div className="vo-kpi-value">{activeReqCountDisplay}</div>
             <div className="vo-kpi-label">Active Mechanic Requests</div>
           </div>
         </Link>
@@ -97,8 +162,8 @@ export default function VehicleOwnerDashboard() {
             </svg>
           </span>
           <div>
-            <div className="vo-kpi-value">{serviceBookings.length}</div>
-            <div className="vo-kpi-label">Service Bookings</div>
+            <div className="vo-kpi-value">{bookingCountDisplay}</div>
+            <div className="vo-kpi-label">Upcoming Service Bookings</div>
           </div>
         </Link>
 
@@ -113,7 +178,7 @@ export default function VehicleOwnerDashboard() {
             </svg>
           </span>
           <div>
-            <div className="vo-kpi-value">{diagnosisRecords.length}</div>
+            <div className="vo-kpi-value">{diagCountDisplay}</div>
             <div className="vo-kpi-label">Diagnosis Records</div>
           </div>
         </Link>
@@ -269,13 +334,43 @@ export default function VehicleOwnerDashboard() {
       <div className="vo-dash-grid">
         <section className="vo-card">
           <div className="vo-card-head">
-            <h3 className="vo-card-title">Recent Diagnosis (Demo Sample)</h3>
-            <Link to="/vehicle-owner/diagnosis?tab=history" className="vo-link">
-              View History &rarr;
+            <h3 className="vo-card-title">{isDemonstrationMode ? 'Recent Diagnosis (Demo Sample)' : 'Account Communication Summary'}</h3>
+            <Link to={isDemonstrationMode ? '/vehicle-owner/diagnosis?tab=history' : '/vehicle-owner/messages-support'} className="vo-link">
+              {isDemonstrationMode ? 'View History →' : 'Messages & Support →'}
             </Link>
           </div>
           <div className="vo-card-body">
-            {diagnosisRecords.length === 0 ? (
+            {!isDemonstrationMode ? (
+              <div className="vo-list">
+                <div className="vo-list-item">
+                  <div>
+                    <div className="vo-list-title">Submitted Reviews</div>
+                    <div className="vo-list-sub">
+                      Pending moderation: {formatKpiCount(liveSummary?.reviews?.pending_count, liveLoading && !liveSummary)} &bull; Published: {formatKpiCount(liveSummary?.reviews?.published_count, liveLoading && !liveSummary)}
+                    </div>
+                  </div>
+                  <span className="vo-badge vo-badge--blue">{formatKpiCount(liveSummary?.reviews?.active_count, liveLoading && !liveSummary)}</span>
+                </div>
+                <div className="vo-list-item">
+                  <div>
+                    <div className="vo-list-title">Provider Inquiries</div>
+                    <div className="vo-list-sub">
+                      Pending: {formatKpiCount(liveSummary?.inquiries?.pending_count, liveLoading && !liveSummary)} &bull; Replied: {formatKpiCount(liveSummary?.inquiries?.replied_count, liveLoading && !liveSummary)}
+                    </div>
+                  </div>
+                  <span className="vo-badge vo-badge--blue">{formatKpiCount(liveSummary?.inquiries?.total_count, liveLoading && !liveSummary)}</span>
+                </div>
+                <div className="vo-list-item">
+                  <div>
+                    <div className="vo-list-title">Support Tickets</div>
+                    <div className="vo-list-sub">
+                      Open: {formatKpiCount(liveSummary?.support_tickets?.open_count, liveLoading && !liveSummary)} &bull; Closed: {formatKpiCount(liveSummary?.support_tickets?.closed_count, liveLoading && !liveSummary)}
+                    </div>
+                  </div>
+                  <span className="vo-badge vo-badge--slate">{formatKpiCount(liveSummary?.support_tickets?.open_count, liveLoading && !liveSummary)}</span>
+                </div>
+              </div>
+            ) : diagnosisRecords.length === 0 ? (
               <div className="vo-empty-state">No diagnosis records yet.</div>
             ) : (
               <div className="vo-list">
@@ -306,19 +401,31 @@ export default function VehicleOwnerDashboard() {
             </Link>
           </div>
           <div className="vo-card-body">
-            <div className="vo-list">
-              {recentActivities.slice(0, 4).map((act) => (
-                <div key={act.id} className="vo-list-item">
-                  <div>
-                    <div className="vo-list-title">{act.title}</div>
-                    <div className="vo-list-sub">
-                      {act.detail} &bull; {act.date}
+            {(isDemonstrationMode ? recentActivities : liveRecentActivities).length === 0 ? (
+              <div className="vo-empty-state">
+                {liveLoading ? 'Loading recent activities...' : 'No recent activities recorded yet.'}
+              </div>
+            ) : (
+              <div className="vo-list">
+                {(isDemonstrationMode ? recentActivities : liveRecentActivities).slice(0, 5).map((act) => (
+                  <div key={act.activity_id || act.id} className="vo-list-item">
+                    <div>
+                      <div className="vo-list-title">{act.title}</div>
+                      <div className="vo-list-sub">
+                        {act.description || act.detail} &bull; {act.timestamp ? String(act.timestamp).slice(0, 10) : act.date}
+                      </div>
                     </div>
+                    {act.navigation_target ? (
+                      <Link to={act.navigation_target} className="vo-badge vo-badge--blue" style={{ textDecoration: 'none' }}>
+                        {act.status}
+                      </Link>
+                    ) : (
+                      <span className="vo-badge vo-badge--slate">{act.status}</span>
+                    )}
                   </div>
-                  <span className="vo-badge vo-badge--slate">{act.status}</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       </div>
@@ -326,21 +433,30 @@ export default function VehicleOwnerDashboard() {
       {/* 9.8 Recommendations */}
       <section className="vo-card">
         <div className="vo-card-head">
-          <h3 className="vo-card-title">Vehicle Maintenance Guidance</h3>
-          <span className="vo-badge vo-badge--slate">General &amp; Demo Guidance</span>
+          <h3 className="vo-card-title">Vehicle Maintenance Guidance &amp; Recommendations</h3>
+          <span className="vo-badge vo-badge--slate">
+            {isDemonstrationMode ? 'General & Demo Guidance' : 'AI Recommendations Pending Phases 14–16'}
+          </span>
         </div>
         <div className="vo-card-body">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
-            {recommendations.map((rec) => (
-              <div key={rec.id} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-                <span className="vo-badge vo-badge--blue" style={{ marginBottom: '8px' }}>{rec.tag}</span>
-                <div className="vo-list-title">{rec.title}</div>
-                <p className="vo-list-sub" style={{ margin: '6px 0 0', lineHeight: 1.5 }}>
-                  {rec.description}
-                </p>
-              </div>
-            ))}
-          </div>
+          {!isDemonstrationMode ? (
+            <div className="vo-empty-state">
+              {liveSummary?.recommendations?.reason ||
+                'Personalized AI diagnosis, image part identification, and location-based provider recommendations will be integrated in Phases 14–16.'}
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
+              {recommendations.map((rec) => (
+                <div key={rec.id} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
+                  <span className="vo-badge vo-badge--blue" style={{ marginBottom: '8px' }}>{rec.tag}</span>
+                  <div className="vo-list-title">{rec.title}</div>
+                  <p className="vo-list-sub" style={{ margin: '6px 0 0', lineHeight: 1.5 }}>
+                    {rec.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>

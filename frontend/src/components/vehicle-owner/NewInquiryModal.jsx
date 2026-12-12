@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { vehicleOwnerApi } from '../../api/services';
+import { useVehicleOwner } from '../../context/VehicleOwnerContext';
 import {
   DEMO_MECHANICS,
   DEMO_SERVICE_CENTRES,
@@ -22,8 +24,11 @@ export default function NewInquiryModal({
   onClose,
   onSubmit,
 }) {
+  const { isDemonstrationMode } = useVehicleOwner();
   const [providerType, setProviderType] = useState('shop');
   const [providerId, setProviderId] = useState('');
+  const [liveProviders, setLiveProviders] = useState([]);
+  const [liveProvidersLoading, setLiveProvidersLoading] = useState(false);
   const [subject, setSubject] = useState('');
   const [relatedLabel, setRelatedLabel] = useState('');
   const [message, setMessage] = useState('');
@@ -44,20 +49,51 @@ export default function NewInquiryModal({
   const [submitting, setSubmitting] = useState(false);
 
   const providersForType = useMemo(() => {
+    if (!isDemonstrationMode) return liveProviders;
     if (providerType === 'shop') return DEMO_SHOPS;
     if (providerType === 'garage') return DEMO_SERVICE_CENTRES;
     return DEMO_MECHANICS;
-  }, [providerType]);
+  }, [isDemonstrationMode, liveProviders, providerType]);
+
+  useEffect(() => {
+    if (!isOpen || isDemonstrationMode) return;
+    const controller = new AbortController();
+    setLiveProvidersLoading(true);
+    vehicleOwnerApi
+      .getProviders({ type: providerType, limit: 20 }, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const payload = res.data?.data || res.data || {};
+        const items = Array.isArray(payload.items) ? payload.items : [];
+        setLiveProviders(items);
+        if (initialContext?.providerId && items.some((p) => p.id === initialContext.providerId)) {
+          setProviderId(initialContext.providerId);
+        } else if (!providerId || !items.some((p) => p.id === providerId)) {
+          setProviderId(items[0]?.id || '');
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLiveProviders([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLiveProvidersLoading(false);
+      });
+    return () => controller.abort();
+  }, [isOpen, isDemonstrationMode, providerType, initialContext]);
 
   useEffect(() => {
     if (!isOpen) return;
     const type = initialContext?.providerType || 'shop';
     setProviderType(type);
 
-    const list =
-      type === 'shop' ? DEMO_SHOPS : type === 'garage' ? DEMO_SERVICE_CENTRES : DEMO_MECHANICS;
-    const matched = list.find((p) => p.id === initialContext?.providerId);
-    setProviderId(matched ? matched.id : list[0]?.id || '');
+    if (isDemonstrationMode) {
+      const list =
+        type === 'shop' ? DEMO_SHOPS : type === 'garage' ? DEMO_SERVICE_CENTRES : DEMO_MECHANICS;
+      const matched = list.find((p) => p.id === initialContext?.providerId);
+      setProviderId(matched ? matched.id : list[0]?.id || '');
+    } else {
+      setProviderId(initialContext?.providerId || '');
+    }
 
     setSubject(initialContext?.subject || '');
     setRelatedLabel(initialContext?.related_label || '');
@@ -84,9 +120,13 @@ export default function NewInquiryModal({
 
   const handleTypeChange = (nextType) => {
     setProviderType(nextType);
-    const list =
-      nextType === 'shop' ? DEMO_SHOPS : nextType === 'garage' ? DEMO_SERVICE_CENTRES : DEMO_MECHANICS;
-    setProviderId(list[0]?.id || '');
+    if (isDemonstrationMode) {
+      const list =
+        nextType === 'shop' ? DEMO_SHOPS : nextType === 'garage' ? DEMO_SERVICE_CENTRES : DEMO_MECHANICS;
+      setProviderId(list[0]?.id || '');
+    } else {
+      setProviderId('');
+    }
   };
 
   const handleFileChange = (e) => {

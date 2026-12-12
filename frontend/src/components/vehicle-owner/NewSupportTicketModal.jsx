@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useVehicleOwner } from '../../context/VehicleOwnerContext';
 import {
   SUPPORT_TICKET_CATEGORIES,
   SUPPORT_TICKET_PRIORITIES,
@@ -8,6 +9,7 @@ const ALLOWED_ATTACHMENT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'appl
 const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024; // 2 MB
 
 export default function NewSupportTicketModal({ isOpen, onClose, onSubmit }) {
+  const { isDemonstrationMode } = useVehicleOwner();
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState(SUPPORT_TICKET_CATEGORIES[0]);
   const [priority, setPriority] = useState('Medium');
@@ -56,7 +58,7 @@ export default function NewSupportTicketModal({ isOpen, onClose, onSubmit }) {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (submitting) return;
 
@@ -64,8 +66,8 @@ export default function NewSupportTicketModal({ isOpen, onClose, onSubmit }) {
     if (!subject.trim() || subject.trim().length < 4) {
       nextErrors.subject = 'Please enter a subject (at least 4 characters).';
     }
-    if (!description.trim() || description.trim().length < 15) {
-      nextErrors.description = 'Please describe your issue in at least 15 characters.';
+    if (!description.trim() || description.trim().length < 10) {
+      nextErrors.description = 'Please describe your issue in at least 10 characters.';
     } else if (description.trim().length > 1500) {
       nextErrors.description = 'Description cannot exceed 1500 characters.';
     }
@@ -76,15 +78,26 @@ export default function NewSupportTicketModal({ isOpen, onClose, onSubmit }) {
     }
 
     setSubmitting(true);
-    onSubmit({
-      subject,
-      category,
-      priority,
-      related_reference: relatedReference,
-      description,
-      attachment,
-    });
-    setSubmitting(false);
+    try {
+      const res = await onSubmit({
+        subject,
+        category,
+        priority,
+        related_reference: relatedReference,
+        description,
+        attachment: isDemonstrationMode ? attachment : null,
+      });
+      if (res?.error) {
+        setErrors((prev) => ({ ...prev, submit: res.error }));
+      }
+    } catch (err) {
+      setErrors((prev) => ({
+        ...prev,
+        submit: err?.response?.data?.message || 'Unable to create support ticket.',
+      }));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -94,7 +107,9 @@ export default function NewSupportTicketModal({ isOpen, onClose, onSubmit }) {
           <div>
             <h2 id="new-tkt-title" className="vo-modal-title">Create Support Ticket</h2>
             <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-              Demonstration Mode — Support tickets are stored locally in this session and not dispatched to live Administrators.
+              {isDemonstrationMode
+                ? 'Demonstration Mode — Support tickets are stored locally in this session and not dispatched to live Administrators.'
+                : 'Support tickets are saved to Firestore. Administrator support inbox & attachment delivery are pending Phase 18.'}
             </span>
           </div>
           <button type="button" className="vo-modal-close" onClick={onClose} aria-label="Close modal">
