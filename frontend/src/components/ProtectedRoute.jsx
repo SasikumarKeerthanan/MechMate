@@ -30,7 +30,7 @@ export default function ProtectedRoute({
 
   if (requireApprovedProvider && role !== 'Administrator') {
     const status = String(user?.status || '').toLowerCase();
-    const approvalStatus = String(user?.approval_status || '').toLowerCase();
+    const approvalStatus = String(user?.approval_status || status).toLowerCase();
     if (!APPROVED_STATUSES.includes(status) || !APPROVED_STATUSES.includes(approvalStatus)) {
       return <Navigate to="/provider/status" replace />;
     }

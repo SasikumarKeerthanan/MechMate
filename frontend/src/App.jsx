@@ -59,6 +59,13 @@ import ServicesCatalog   from './pages/garage/ServicesCatalog';
 import GarageInquiries   from './pages/garage/GarageInquiries';
 import GarageReviews     from './pages/garage/GarageReviews';
 
+// ── Mechanic pages (Phase 07.1) ───────────────────────────────────────────
+import { MechanicProvider }    from './context/MechanicContext';
+import MechanicLayout          from './layouts/MechanicLayout/MechanicLayout';
+import MechanicDashboard              from './pages/mechanic/MechanicDashboard';
+import MechanicAssistanceRequestsPage from './pages/mechanic/MechanicAssistanceRequestsPage';
+import MechanicPlaceholderPage        from './pages/mechanic/MechanicPlaceholderPage';
+
 /** Wraps an admin page inside the shared layout */
 function AdminPage({ children }) {
   return <AdminLayout>{children}</AdminLayout>;
@@ -158,6 +165,68 @@ export default function App() {
             <Route path="/garage/inquiries" element={<GaragePage><GarageInquiries   /></GaragePage>} />
             <Route path="/garage/reviews"   element={<GaragePage><GarageReviews     /></GaragePage>} />
             <Route path="/garage"           element={<Navigate to="/garage/dashboard" replace />} />
+          </Route>
+
+          {/* ── Protected Mechanic routes (Phase 07.1 / MC-14) ── */}
+          <Route element={<ProtectedRoute allowedRoles={['Mechanic']} loginPath="/provider/login" requireApprovedProvider />}>
+            <Route
+              element={
+                <MechanicProvider>
+                  <MechanicLayout />
+                </MechanicProvider>
+              }
+            >
+              <Route path="/mechanic/dashboard" element={<MechanicDashboard />} />
+              <Route
+                path="/mechanic/assistance-requests"
+                element={<MechanicAssistanceRequestsPage />}
+              />
+              <Route
+                path="/mechanic/active-jobs"
+                element={
+                  <MechanicPlaceholderPage
+                    title="Active Jobs"
+                    phase="Phase 07.3"
+                    description="Manage accepted roadside jobs, review navigation placeholders, and track repair progress."
+                    plannedSections={['Job Overview', 'Navigation', 'Repair Progress']}
+                  />
+                }
+              />
+              <Route
+                path="/mechanic/job-history"
+                element={
+                  <MechanicPlaceholderPage
+                    title="Job History & Reviews"
+                    phase="Phase 07.4"
+                    description="Browse completed jobs, cancelled jobs, and customer ratings & reviews."
+                    plannedSections={['Completed Jobs', 'Cancelled Jobs', 'Customer Reviews']}
+                  />
+                }
+              />
+              <Route
+                path="/mechanic/profile-settings"
+                element={
+                  <MechanicPlaceholderPage
+                    title="My Profile & Settings"
+                    phase="Phase 07.5"
+                    description="Manage personal and professional mechanic details, repair skills, supported vehicle types, availability, and security settings."
+                    plannedSections={['Personal Details', 'Professional Details', 'Skills & Vehicles', 'Availability', 'Security']}
+                  />
+                }
+              />
+              <Route
+                path="/mechanic/help-support"
+                element={
+                  <MechanicPlaceholderPage
+                    title="Help & Support"
+                    phase="Phase 07.5"
+                    description="Create and track mechanic support tickets and browse frequently asked questions."
+                    plannedSections={['Support Tickets', 'Frequently Asked Questions']}
+                  />
+                }
+              />
+            </Route>
+            <Route path="/mechanic" element={<Navigate to="/mechanic/dashboard" replace />} />
           </Route>
 
 

@@ -14,10 +14,15 @@ export default function ProviderLoginPage() {
       return;
     }
     const role = result?.user?.role;
-    if (role === 'Shop Owner') {
+    const isApproved =
+      ['approved', 'active'].includes(String(result?.user?.status || '').toLowerCase()) &&
+      ['approved', 'active'].includes(String(result?.user?.approval_status || '').toLowerCase());
+    if (role === 'Shop Owner' && isApproved) {
       navigate('/shop/dashboard', { replace: true });
-    } else if (role === 'Service Centre Owner') {
+    } else if (role === 'Service Centre Owner' && isApproved) {
       navigate('/garage/dashboard', { replace: true });
+    } else if (role === 'Mechanic' && isApproved) {
+      navigate('/mechanic/dashboard', { replace: true });
     } else {
       navigate('/provider/status', { replace: true });
     }

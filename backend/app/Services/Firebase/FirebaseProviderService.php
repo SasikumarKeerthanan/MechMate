@@ -341,11 +341,12 @@ class FirebaseProviderService implements ProviderServiceInterface
 
         $approvedAt = now()->toIso8601String();
         $updatePayload = [
-            'status'          => 'approved',
-            'approval_status' => 'approved',
+            'status'           => 'approved',
+            'approval_status'  => 'approved',
             'rejection_reason' => null,
-            'admin_feedback'  => null,
-            'approved_at'     => $approvedAt,
+            'admin_feedback'   => null,
+            'approved_at'      => $approvedAt,
+            'updated_at'       => $approvedAt,
         ];
 
         $this->syncProviderTransaction($docRef->id(), $type, $updatePayload);
@@ -534,10 +535,13 @@ class FirebaseProviderService implements ProviderServiceInterface
 
         $currentData = $docRef->snapshot()->data() ?? [];
         $type = (string) ($currentData['type'] ?? 'shop');
+        $normalizedStatus = strtolower(trim($status));
+        $now = now()->toIso8601String();
 
         $updatePayload = [
-            'status'          => $status,
-            'approval_status' => $status,
+            'status'          => $normalizedStatus,
+            'approval_status' => $normalizedStatus === 'active' ? 'approved' : $normalizedStatus,
+            'updated_at'      => $now,
         ];
 
         $this->syncProviderTransaction($docRef->id(), $type, $updatePayload);
@@ -546,7 +550,7 @@ class FirebaseProviderService implements ProviderServiceInterface
     }
 
     /**
-     * Atomically update provider document and its associated shop or service_centres document.
+     * Atomically update provider document and its associated shop, service_centres, or users document.
      */
     private function syncProviderTransaction(string $docId, string $type, array $payload): void
     {
@@ -554,29 +558,35 @@ class FirebaseProviderService implements ProviderServiceInterface
             return;
         }
 
+        $normalizedType = strtolower(trim($type));
         $providerRef = $this->collection->document($docId);
         $targetRef = null;
         $targetPayload = $payload;
+        $userRef = $this->db->collection('users')->document($docId);
 
-        if ($type === 'shop' || $type === 'spare_parts_shop') {
-            $candidate = $this->db->collection('shops')->document($docId);
-            if ($candidate->snapshot()->exists()) {
-                $targetRef = $candidate;
-                if (isset($payload['business_name'])) {
-                    $targetPayload['name'] = $payload['business_name'];
-                }
+        if (in_array($normalizedType, ['shop', 'spare_part_shop', 'spare_parts_shop', 'shop_owner'], true)) {
+            $targetRef = $this->db->collection('shops')->document($docId);
+            if (isset($payload['business_name'])) {
+                $targetPayload['name'] = $payload['business_name'];
             }
-        } elseif (in_array($type, ['service_center', 'service_centre', 'garage'], true)) {
-            $candidate = $this->db->collection('service_centres')->document($docId);
-            if ($candidate->snapshot()->exists()) {
-                $targetRef = $candidate;
-            }
+        } elseif (in_array($normalizedType, ['service_center', 'service_centre', 'garage', 'service_centre_owner'], true)) {
+            $targetRef = $this->db->collection('service_centres')->document($docId);
         }
 
-        $this->db->runTransaction(function (Transaction $transaction) use ($providerRef, $payload, $targetRef, $targetPayload) {
+        $this->db->runTransaction(function (Transaction $transaction) use ($providerRef, $payload, $targetRef, $targetPayload, $userRef) {
+            $targetSnap = $targetRef ? $transaction->snapshot($targetRef) : null;
+            $userSnap = $transaction->snapshot($userRef);
+
             $transaction->set($providerRef, $payload, ['merge' => true]);
-            if ($targetRef) {
+            if ($targetRef && $targetSnap && $targetSnap->exists()) {
                 $transaction->set($targetRef, $targetPayload, ['merge' => true]);
+            }
+            if ($userSnap->exists()) {
+                $transaction->set($userRef, [
+                    'status'          => $payload['status'] ?? null,
+                    'approval_status' => $payload['approval_status'] ?? null,
+                    'updated_at'      => $payload['updated_at'] ?? now()->toIso8601String(),
+                ], ['merge' => true]);
             }
         });
     }

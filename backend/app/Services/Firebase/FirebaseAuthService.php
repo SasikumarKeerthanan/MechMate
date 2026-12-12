@@ -91,6 +91,18 @@ class FirebaseAuthService implements AdminAuthServiceInterface
             }
         }
 
+        if ($collectionName === 'providers') {
+            $directSnap = $col->document($uid)->snapshot();
+            if ($directSnap->exists()) {
+                $data = $directSnap->data() ?? [];
+                $existingUid = trim((string) ($data['firebase_uid'] ?? ''));
+                if (!empty($data['type']) && ($existingUid === '' || $existingUid === $uid)) {
+                    $data['doc_id'] = $directSnap->id();
+                    return $data;
+                }
+            }
+        }
+
         return null;
     }
 
@@ -173,14 +185,24 @@ class FirebaseAuthService implements AdminAuthServiceInterface
         if ($userDoc) {
             $role = $this->normalizeRole($userDoc['role'] ?? null);
             $emailVerified = (bool) $claims['email_verified'];
+            $isProviderRole = in_array($role, ['Shop Owner', 'Service Centre Owner', 'Mechanic'], true);
+            $rawStatus = ($isProviderRole && $providerDoc)
+                ? trim((string) ($providerDoc['status'] ?? $userDoc['status'] ?? ''))
+                : trim((string) ($userDoc['status'] ?? 'active'));
+            $rawApproval = ($isProviderRole && $providerDoc)
+                ? trim((string) ($providerDoc['approval_status'] ?? ''))
+                : trim((string) ($userDoc['approval_status'] ?? ''));
+            $effectiveStatus = strtolower($rawStatus !== '' ? $rawStatus : ($rawApproval !== '' ? $rawApproval : 'pending'));
+            $effectiveApproval = strtolower($rawApproval !== '' ? $rawApproval : $effectiveStatus);
+
             return [
                 'id'                        => (string) ($userDoc['id'] ?? $userDoc['doc_id']),
                 'firebase_uid'              => $uid,
                 'name'                      => (string) ($userDoc['name'] ?? $claims['name'] ?: $email),
                 'email'                     => $email,
                 'role'                      => $role,
-                'status'                    => strtolower((string) ($userDoc['status'] ?? 'active')),
-                'approval_status'           => strtolower((string) ($userDoc['approval_status'] ?? $userDoc['status'] ?? 'active')),
+                'status'                    => $effectiveStatus,
+                'approval_status'           => $effectiveApproval,
                 'email_verified'            => $emailVerified,
                 'email_verification_status' => $emailVerified ? 'verified' : 'pending',
                 'provider_id'               => $providerDoc ? (string) ($providerDoc['id'] ?? $providerDoc['doc_id']) : ($userDoc['provider_id'] ?? null),
@@ -191,8 +213,10 @@ class FirebaseAuthService implements AdminAuthServiceInterface
         if ($providerDoc) {
             $providerType = strtolower((string) ($providerDoc['type'] ?? 'shop'));
             $role = $this->normalizeRole(null, $providerType);
-            $status = strtolower((string) ($providerDoc['status'] ?? 'pending'));
-            $approvalStatus = strtolower((string) ($providerDoc['approval_status'] ?? $status));
+            $rawStatus = trim((string) ($providerDoc['status'] ?? ''));
+            $rawApproval = trim((string) ($providerDoc['approval_status'] ?? ''));
+            $status = strtolower($rawStatus !== '' ? $rawStatus : ($rawApproval !== '' ? $rawApproval : 'pending'));
+            $approvalStatus = strtolower($rawApproval !== '' ? $rawApproval : $status);
             $emailVerified = (bool) $claims['email_verified'];
             return [
                 'id'                        => (string) ($providerDoc['id'] ?? $providerDoc['doc_id']),
@@ -334,7 +358,7 @@ class FirebaseAuthService implements AdminAuthServiceInterface
             'Administrator'        => '/admin/dashboard',
             'Shop Owner'           => $isApprovedProvider ? '/shop/dashboard' : '/provider/status',
             'Service Centre Owner' => $isApprovedProvider ? '/garage/dashboard' : '/provider/status',
-            'Mechanic'             => '/provider/status',
+            'Mechanic'             => $isApprovedProvider ? '/mechanic/dashboard' : '/provider/status',
             'Vehicle Owner'        => '/vehicle-owner/dashboard',
             default                => '/',
         };

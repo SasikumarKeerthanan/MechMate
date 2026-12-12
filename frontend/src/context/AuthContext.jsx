@@ -335,6 +335,23 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
+  const refreshSessionUser = useCallback(async () => {
+    const storedToken =
+      localStorage.getItem('mechmate_token') ||
+      localStorage.getItem('mechmate_admin_token');
+    if (!storedToken) return null;
+    try {
+      const { data } = await authApi.me();
+      if (data?.success && data?.user) {
+        persistSession(storedToken, data.user);
+        return data.user;
+      }
+    } catch {
+      // Preserve existing session state on transient network error
+    }
+    return null;
+  }, [persistSession]);
+
   const token =
     localStorage.getItem('mechmate_token') ||
     localStorage.getItem('mechmate_admin_token');
@@ -357,6 +374,7 @@ export function AuthProvider({ children }) {
         refreshAndSyncEmailVerification,
         changePassword,
         syncDisplayProfile,
+        refreshSessionUser,
         logout,
       }}
     >

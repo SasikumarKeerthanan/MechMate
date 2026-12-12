@@ -8,7 +8,7 @@ import './Auth.css';
 const PROVIDER_ROLES = ['Shop Owner', 'Service Centre Owner', 'Mechanic'];
 
 export default function PortalStatusPage() {
-  const { user, role, logout } = useAuth();
+  const { user, role, logout, refreshSessionUser } = useAuth();
   const navigate = useNavigate();
 
   const isProvider = PROVIDER_ROLES.includes(role);
@@ -28,14 +28,26 @@ export default function PortalStatusPage() {
       if (data?.success && data?.provider) {
         setOnboarding(data);
         const pStatus = String(data.provider.status || '').toLowerCase();
-        const pApproval = String(data.provider.approval_status || '').toLowerCase();
+        const pApproval = String(data.provider.approval_status || pStatus).toLowerCase();
         const verified = Boolean(data.email_verified);
 
         if (verified && ['approved', 'active'].includes(pStatus) && ['approved', 'active'].includes(pApproval)) {
-          if (role === 'Shop Owner') {
-            navigate('/shop/dashboard', { replace: true });
-          } else if (role === 'Service Centre Owner') {
-            navigate('/garage/dashboard', { replace: true });
+          const freshUser = await refreshSessionUser();
+          const freshRole = freshUser?.role || role;
+          const freshStatus = String(freshUser?.status || '').toLowerCase();
+          const freshApproval = String(freshUser?.approval_status || freshStatus).toLowerCase();
+          if (
+            freshUser?.email_verified &&
+            ['approved', 'active'].includes(freshStatus) &&
+            ['approved', 'active'].includes(freshApproval)
+          ) {
+            if (freshRole === 'Shop Owner') {
+              navigate('/shop/dashboard', { replace: true });
+            } else if (freshRole === 'Service Centre Owner') {
+              navigate('/garage/dashboard', { replace: true });
+            } else if (freshRole === 'Mechanic') {
+              navigate('/mechanic/dashboard', { replace: true });
+            }
           }
         }
       }
@@ -47,7 +59,7 @@ export default function PortalStatusPage() {
     } finally {
       setLoading(false);
     }
-  }, [isProvider, navigate, role]);
+  }, [isProvider, navigate, refreshSessionUser, role]);
 
   useEffect(() => {
     loadOnboarding();
@@ -156,9 +168,13 @@ export default function PortalStatusPage() {
   const provider = onboarding?.provider || user;
   const emailVerified = Boolean(onboarding?.email_verified ?? user?.email_verified);
   const pStatus = String(provider?.status || 'pending').toLowerCase();
+  const pApproval = String(provider?.approval_status || pStatus).toLowerCase();
+  const displayApplicationStatus = ['suspended', 'inactive', 'deactivated', 'blocked'].includes(pStatus)
+    ? pStatus
+    : pApproval;
   const requirements = onboarding?.required_documents || [];
   const submittedDocs = Array.isArray(provider?.documents) ? provider.documents : [];
-  const canUpload = emailVerified && ['pending', 'rejected'].includes(pStatus);
+  const canUpload = emailVerified && ['pending', 'rejected'].includes(displayApplicationStatus);
 
   return (
     <div className="auth-page">
@@ -212,15 +228,15 @@ export default function PortalStatusPage() {
                 fontWeight: 700,
                 textTransform: 'capitalize',
                 color:
-                  pStatus === 'approved' || pStatus === 'active'
+                  displayApplicationStatus === 'approved' || displayApplicationStatus === 'active'
                     ? '#059669'
-                    : pStatus === 'rejected'
+                    : displayApplicationStatus === 'rejected' || displayApplicationStatus === 'suspended'
                       ? '#dc2626'
                       : '#2563eb',
                 marginTop: '4px',
               }}
             >
-              {pStatus}
+              {displayApplicationStatus}
             </div>
           </div>
         </div>
