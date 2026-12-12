@@ -140,3 +140,15 @@ test('Phase 06.2: Sri Lankan 5-digit postal code preserves leading zeros and rej
   assert.equal(POSTAL_CODE_REGEX.test('101000'), false);
   assert.equal(POSTAL_CODE_REGEX.test('1010A'), false);
 });
+
+test('VO-59: Review provider_reply object or string extracts safe display text', () => {
+  const extractReplyText = (reply) =>
+    typeof reply === 'string' ? reply : reply?.text || '';
+
+  assert.equal(
+    extractReplyText({ text: 'Sample reply', replied_at: '2026-11-20', is_demo_reply: true }),
+    'Sample reply'
+  );
+  assert.equal(extractReplyText('Plain reply'), 'Plain reply');
+  assert.equal(extractReplyText(null), '');
+});

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useVehicleOwner } from '../../context/VehicleOwnerContext';
 import {
   VEHICLE_TYPES,
   FUEL_TYPES,
@@ -21,6 +22,19 @@ export default function VehicleFormModal({
   onSave,
   onClose,
 }) {
+  const { isDemonstrationMode, vehicleReferenceData } = useVehicleOwner();
+  const refTypes = vehicleReferenceData?.vehicle_types?.length ? vehicleReferenceData.vehicle_types : VEHICLE_TYPES;
+  const refBrandsByType = Object.keys(vehicleReferenceData?.brands_by_type || {}).length
+    ? vehicleReferenceData.brands_by_type
+    : VEHICLE_BRANDS_BY_TYPE;
+  const refModelsByBrand = Object.keys(vehicleReferenceData?.models_by_brand || {}).length
+    ? vehicleReferenceData.models_by_brand
+    : VEHICLE_MODELS_BY_BRAND;
+  const refFuelTypes = vehicleReferenceData?.fuel_types?.length ? vehicleReferenceData.fuel_types : FUEL_TYPES;
+  const refTransmissionTypes = vehicleReferenceData?.transmission_types?.length
+    ? vehicleReferenceData.transmission_types
+    : TRANSMISSION_TYPES;
+
   const [form, setForm] = useState({
     vehicle_type: 'Car',
     brand: 'Toyota',
@@ -38,7 +52,11 @@ export default function VehicleFormModal({
   });
   const [errors, setErrors] = useState({});
   const [imageError, setImageError] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [removeImageFlag, setRemoveImageFlag] = useState(false);
   const pendingBlobUrlRef = useRef(null);
+  const pendingFileRef = useRef(null);
   const firstInputRef = useRef(null);
 
   useEffect(() => {
@@ -84,7 +102,11 @@ export default function VehicleFormModal({
     }
     setErrors({});
     setImageError('');
+    setSubmitError('');
+    setSaving(false);
+    setRemoveImageFlag(false);
     pendingBlobUrlRef.current = null;
+    pendingFileRef.current = null;
 
     setTimeout(() => {
       firstInputRef.current?.focus();
@@ -93,13 +115,13 @@ export default function VehicleFormModal({
 
   if (!isOpen) return null;
 
-  const availableBrands = VEHICLE_BRANDS_BY_TYPE[form.vehicle_type] || ['Other'];
-  const availableModels = VEHICLE_MODELS_BY_BRAND[form.brand] || ['Other'];
+  const availableBrands = refBrandsByType[form.vehicle_type] || ['Other'];
+  const availableModels = refModelsByBrand[form.brand] || ['Other'];
 
   const handleTypeChange = (nextType) => {
-    const brands = VEHICLE_BRANDS_BY_TYPE[nextType] || ['Other'];
+    const brands = refBrandsByType[nextType] || ['Other'];
     const nextBrand = brands[0];
-    const models = VEHICLE_MODELS_BY_BRAND[nextBrand] || ['Other'];
+    const models = refModelsByBrand[nextBrand] || ['Other'];
     setForm((prev) => ({
       ...prev,
       vehicle_type: nextType,
@@ -110,7 +132,7 @@ export default function VehicleFormModal({
   };
 
   const handleBrandChange = (nextBrand) => {
-    const models = VEHICLE_MODELS_BY_BRAND[nextBrand] || ['Other'];
+    const models = refModelsByBrand[nextBrand] || ['Other'];
     setForm((prev) => ({
       ...prev,
       brand: nextBrand,
@@ -139,6 +161,8 @@ export default function VehicleFormModal({
 
     const previewUrl = URL.createObjectURL(file);
     pendingBlobUrlRef.current = previewUrl;
+    pendingFileRef.current = file;
+    setRemoveImageFlag(false);
     setImageError('');
     setForm((prev) => ({ ...prev, image_url: previewUrl }));
   };
@@ -148,6 +172,8 @@ export default function VehicleFormModal({
       URL.revokeObjectURL(pendingBlobUrlRef.current);
       pendingBlobUrlRef.current = null;
     }
+    pendingFileRef.current = null;
+    setRemoveImageFlag(true);
     setImageError('');
     setForm((prev) => ({ ...prev, image_url: null }));
   };
@@ -157,6 +183,7 @@ export default function VehicleFormModal({
       URL.revokeObjectURL(pendingBlobUrlRef.current);
       pendingBlobUrlRef.current = null;
     }
+    pendingFileRef.current = null;
     onClose();
   };
 
@@ -197,29 +224,42 @@ export default function VehicleFormModal({
     return next;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const nextErrors = validate();
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    pendingBlobUrlRef.current = null; // Ownership transferred to VehicleOwnerContext
-    onSave({
-      vehicle_type: form.vehicle_type,
-      brand: form.brand,
-      model: form.model,
-      year: Number(form.year),
-      fuel_type: form.fuel_type,
-      transmission_type: form.transmission_type,
-      nickname: form.nickname.trim(),
-      registration_number: normalizedReg,
-      mileage: form.mileage.trim() !== '' ? Number(form.mileage) : null,
-      color: form.color.trim(),
-      image_url: form.image_url,
-      notes: form.notes.trim(),
-      is_default: form.is_default,
-    });
-    onClose();
+    setSaving(true);
+    setSubmitError('');
+    const selectedFile = pendingFileRef.current;
+    try {
+      await onSave({
+        vehicle_type: form.vehicle_type,
+        brand: form.brand,
+        model: form.model,
+        year: Number(form.year),
+        fuel_type: form.fuel_type,
+        transmission_type: form.transmission_type,
+        nickname: form.nickname.trim(),
+        registration_number: normalizedReg,
+        mileage: form.mileage.trim() !== '' ? Number(form.mileage) : null,
+        color: form.color.trim(),
+        image_url: form.image_url,
+        imageFile: selectedFile,
+        removeImage: removeImageFlag && !selectedFile,
+        notes: form.notes.trim(),
+        is_default: form.is_default,
+      });
+      pendingBlobUrlRef.current = null;
+      pendingFileRef.current = null;
+      onClose();
+    } catch (err) {
+      setSubmitError(err?.response?.data?.message || err?.message || 'Unable to save vehicle.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -227,7 +267,8 @@ export default function VehicleFormModal({
       <div className="vo-modal">
         <div className="vo-modal-head">
           <h2 id="vehicle-modal-title" className="vo-modal-title">
-            {mode === 'edit' ? 'Edit Vehicle (Demonstration)' : 'Add Vehicle (Demonstration)'}
+            {mode === 'edit' ? 'Edit Vehicle' : 'Add Vehicle'}
+            {isDemonstrationMode ? ' (Demonstration)' : ''}
           </h2>
           <button type="button" className="vo-modal-close" onClick={handleCancel} aria-label="Close modal">
             ✕
@@ -245,7 +286,7 @@ export default function VehicleFormModal({
                   value={form.vehicle_type}
                   onChange={(e) => handleTypeChange(e.target.value)}
                 >
-                  {VEHICLE_TYPES.map((t) => (
+                  {refTypes.map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </select>
@@ -300,7 +341,7 @@ export default function VehicleFormModal({
                   value={form.fuel_type}
                   onChange={(e) => setForm((p) => ({ ...p, fuel_type: e.target.value }))}
                 >
-                  {FUEL_TYPES.map((f) => (
+                  {refFuelTypes.map((f) => (
                     <option key={f} value={f}>{f}</option>
                   ))}
                 </select>
@@ -314,7 +355,7 @@ export default function VehicleFormModal({
                   value={form.transmission_type}
                   onChange={(e) => setForm((p) => ({ ...p, transmission_type: e.target.value }))}
                 >
-                  {TRANSMISSION_TYPES.map((tr) => (
+                  {refTransmissionTypes.map((tr) => (
                     <option key={tr} value={tr}>{tr}</option>
                   ))}
                 </select>
@@ -468,11 +509,16 @@ export default function VehicleFormModal({
           </div>
 
           <div className="vo-modal-foot">
-            <button type="button" className="vo-btn vo-btn--secondary" onClick={handleCancel}>
+            {submitError && (
+              <span className="vo-field-err" style={{ marginRight: 'auto' }}>
+                {submitError}
+              </span>
+            )}
+            <button type="button" className="vo-btn vo-btn--secondary" onClick={handleCancel} disabled={saving}>
               Cancel
             </button>
-            <button type="submit" className="vo-btn vo-btn--primary">
-              {mode === 'edit' ? 'Save Changes' : 'Save Vehicle'}
+            <button type="submit" className="vo-btn vo-btn--primary" disabled={saving}>
+              {saving ? 'Saving...' : mode === 'edit' ? 'Save Changes' : 'Save Vehicle'}
             </button>
           </div>
         </form>

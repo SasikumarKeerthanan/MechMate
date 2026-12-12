@@ -10,11 +10,20 @@ export default function MyVehiclesPage() {
   const {
     isDemonstrationMode,
     vehicles,
+    vehiclesLoading,
+    vehiclesError,
+    reloadVehicles,
     addVehicle,
     updateVehicle,
     removeVehicle,
     setDefaultVehicle,
   } = useVehicleOwner();
+
+  const [toast, setToast] = useState('');
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 4500);
+  };
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
@@ -58,18 +67,34 @@ export default function MyVehiclesPage() {
     });
   }, [vehicles, search, typeFilter, sortBy]);
 
-  const handleSaveVehicle = (payload) => {
+  const handleSaveVehicle = async (payload) => {
     if (formModal.mode === 'edit' && formModal.vehicle) {
-      updateVehicle(formModal.vehicle.id, payload);
+      const res = await updateVehicle(formModal.vehicle.id, payload);
+      if (res?.imageError) {
+        showToast(res.imageError);
+      } else {
+        showToast('Vehicle updated.');
+      }
     } else {
-      addVehicle(payload);
+      const res = await addVehicle(payload);
+      if (res?.imageError) {
+        showToast(res.imageError);
+      } else {
+        showToast('Vehicle registered.');
+      }
     }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    removeVehicle(deleteTarget.id);
-    setDeleteTarget(null);
+    try {
+      await removeVehicle(deleteTarget.id);
+      setDeleteTarget(null);
+      showToast('Vehicle removed.');
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to remove vehicle.');
+      setDeleteTarget(null);
+    }
   };
 
   const clearFilters = () => {
@@ -88,6 +113,38 @@ export default function MyVehiclesPage() {
             connected in Phase 06.
           </span>
           <span className="vo-badge vo-badge--blue">{vehicles.length} Registered</span>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          style={{
+            background: '#0f172a',
+            color: '#ffffff',
+            padding: '10px 16px',
+            borderRadius: '10px',
+            fontSize: '0.86rem',
+            fontWeight: 600,
+          }}
+          role="status"
+        >
+          {toast}
+        </div>
+      )}
+
+      {vehiclesError && (
+        <div className="vo-card vo-card--padded" style={{ borderColor: '#fecaca', background: '#fef2f2', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <span className="vo-error-text">{vehiclesError}</span>
+          <button type="button" className="vo-btn vo-btn--secondary vo-btn--sm" onClick={reloadVehicles}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {vehiclesLoading && (
+        <div className="vo-demo-banner" role="status">
+          <span>Loading your registered vehicles...</span>
+          <span className="vo-badge vo-badge--blue">Syncing</span>
         </div>
       )}
 

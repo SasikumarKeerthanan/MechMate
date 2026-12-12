@@ -520,7 +520,7 @@ export default function ProfileSettingsPage() {
 
       {/* ================= TAB 1: PERSONAL INFORMATION ================= */}
       {activeTab === 'personal' && (
-        <div className="vo-page" style={{ gap: '16px' }}>
+        <div className="vo-page" style={{ gap: '16px', margin: 0, maxWidth: 'none' }}>
           {profileLoadError && (
             <div className="vo-card" style={{ borderColor: '#fecaca', background: '#fef2f2', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <span className="vo-error-text">{profileLoadError}</span>
@@ -531,7 +531,7 @@ export default function ProfileSettingsPage() {
           )}
 
           {/* Profile Image Management */}
-          <div className="vo-card">
+          <div className="vo-card vo-card--padded">
             <h3 style={{ margin: '0 0 8px', fontSize: '1rem', color: '#0f172a' }}>Profile Image</h3>
             <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: '#64748b' }}>
               Upload a JPG, PNG, or WEBP image (max 2 MB). Stored in private authenticated server storage.
@@ -562,7 +562,7 @@ export default function ProfileSettingsPage() {
           </div>
 
           {/* Editable Personal Information Form */}
-          <form onSubmit={handleSaveProfile} className="vo-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <form onSubmit={handleSaveProfile} className="vo-card vo-card--padded" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a' }}>Personal Details</h3>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -693,8 +693,8 @@ export default function ProfileSettingsPage() {
 
       {/* ================= TAB 2: SECURITY ================= */}
       {activeTab === 'security' && (
-        <div className="vo-page" style={{ gap: '16px' }}>
-          <div className="vo-card">
+        <div className="vo-page" style={{ gap: '16px', margin: 0, maxWidth: 'none' }}>
+          <div className="vo-card vo-card--padded">
             <h3 style={{ margin: '0 0 12px', fontSize: '1rem', color: '#0f172a' }}>Account Security Overview</h3>
             <div className="vo-vehicle-specs">
               <div>
@@ -726,7 +726,7 @@ export default function ProfileSettingsPage() {
             )}
           </div>
 
-          <form onSubmit={handlePasswordSubmit} className="vo-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <form onSubmit={handlePasswordSubmit} className="vo-card vo-card--padded" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a' }}>Change Password</h3>
             <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748b' }}>
               Password policy: minimum 8 characters, at least one letter, and at least one number.
@@ -825,7 +825,7 @@ export default function ProfileSettingsPage() {
             </div>
           </form>
 
-          <div className="vo-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div className="vo-card vo-card--padded" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <div>
               <h3 style={{ margin: '0 0 4px', fontSize: '1rem', color: '#0f172a' }}>Sign Out</h3>
               <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748b' }}>
@@ -862,7 +862,7 @@ export default function ProfileSettingsPage() {
 
           {prefsSaveError && <div className="vo-error-text">{prefsSaveError}</div>}
 
-          <div className="vo-card">
+          <div className="vo-card vo-card--padded">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a' }}>Notification Preferences</h3>
               {prefsLoading && <span className="vo-badge vo-badge--blue">Loading...</span>}
@@ -902,7 +902,7 @@ export default function ProfileSettingsPage() {
             </div>
           </div>
 
-          <div className="vo-card">
+          <div className="vo-card vo-card--padded">
             <h3 style={{ margin: '0 0 12px', fontSize: '1rem', color: '#0f172a' }}>Communication Channels</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <label
@@ -950,7 +950,7 @@ export default function ProfileSettingsPage() {
             </div>
           </div>
 
-          <div className="vo-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div className="vo-card vo-card--padded" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
               <div>
                 <h3 style={{ margin: '0 0 4px', fontSize: '1rem', color: '#0f172a' }}>Default Vehicle</h3>

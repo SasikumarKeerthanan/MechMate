@@ -153,6 +153,26 @@ export const vehicleOwnerApi = {
   removeAvatar: () => api.delete('/vehicle-owner/profile/avatar'),
   getPreferences: () => api.get('/vehicle-owner/preferences'),
   updatePreferences: (data) => api.patch('/vehicle-owner/preferences', data),
+  getVehicleReferenceData: () => api.get('/vehicle-owner/vehicle-reference-data'),
+  getVehicles: () => api.get('/vehicle-owner/vehicles'),
+  getVehicle: (id) => api.get(`/vehicle-owner/vehicles/${encodeURIComponent(id)}`),
+  createVehicle: (data) => api.post('/vehicle-owner/vehicles', data),
+  updateVehicle: (id, data) => api.patch(`/vehicle-owner/vehicles/${encodeURIComponent(id)}`, data),
+  removeVehicle: (id) => api.delete(`/vehicle-owner/vehicles/${encodeURIComponent(id)}`),
+  setDefaultVehicle: (id) => api.patch(`/vehicle-owner/vehicles/${encodeURIComponent(id)}/default`),
+  uploadVehicleImage: (id, formData) =>
+    api.post(`/vehicle-owner/vehicles/${encodeURIComponent(id)}/image`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  getVehicleImage: (id) =>
+    api.get(`/vehicle-owner/vehicles/${encodeURIComponent(id)}/image`, { responseType: 'blob' }),
+  removeVehicleImage: (id) => api.delete(`/vehicle-owner/vehicles/${encodeURIComponent(id)}/image`),
+  getSpareParts: (params, signal) => api.get('/vehicle-owner/spare-parts', { params, signal }),
+  getSparePart: (id, params) => api.get(`/vehicle-owner/spare-parts/${encodeURIComponent(id)}`, { params }),
+  getPartCategories: () => api.get('/vehicle-owner/part-categories'),
+  getSparePartFilters: () => api.get('/vehicle-owner/spare-parts/filters'),
+  compareSpareParts: (payload) => api.post('/vehicle-owner/spare-parts/compare', payload),
+  getSparePartShop: (id) => api.get(`/vehicle-owner/spare-part-shops/${encodeURIComponent(id)}`),
 };
 
 

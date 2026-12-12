@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
+import { vehicleOwnerApi } from '../../api/services';
 import {
   SPARE_PART_CATEGORIES,
   DEMO_SPARE_PARTS,
@@ -38,6 +39,7 @@ function formatAvailabilityBadge(avail) {
 
 export default function SparePartsFinderPage() {
   const {
+    isDemonstrationMode,
     vehicles,
     defaultVehicle,
     comparisonParts,
@@ -84,9 +86,22 @@ export default function SparePartsFinderPage() {
   const [compatibilityFilter, setCompatibilityFilter] = useState('all');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
-  const [sortBy, setSortBy] = useState('relevance');
+  const [sortBy, setSortBy] = useState(isDemonstrationMode ? 'relevance' : 'updated_desc');
   const [detailsPart, setDetailsPart] = useState(null);
   const [detailsShop, setDetailsShop] = useState(null);
+
+  // Live backend state (used when !isDemonstrationMode)
+  const [liveParts, setLiveParts] = useState([]);
+  const [liveCategories, setLiveCategories] = useState([]);
+  const [partsLoading, setPartsLoading] = useState(false);
+  const [partsError, setPartsError] = useState('');
+  const [nextCursor, setNextCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [liveCompare, setLiveCompare] = useState(null);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareError, setCompareError] = useState('');
+  const searchReqSeqRef = useRef(0);
 
   // Image Identification tab state
   const [dragActive, setDragActive] = useState(false);
@@ -124,11 +139,188 @@ export default function SparePartsFinderPage() {
     return vehicles.find((v) => v.id === selectedVehicleId) || null;
   }, [vehicleMode, manualVehicle, vehicles, selectedVehicleId]);
 
+  const buildVehicleQueryParams = useCallback(() => {
+    if (vehicleMode === 'registered' && selectedVehicleId) {
+      return { vehicle_id: selectedVehicleId };
+    }
+    if (vehicleMode === 'manual' && manualVehicle?.vehicle_type && manualVehicle?.brand && manualVehicle?.model) {
+      return {
+        vehicle_type: manualVehicle.vehicle_type,
+        vehicle_brand: manualVehicle.brand,
+        vehicle_model: manualVehicle.model,
+      };
+    }
+    return {};
+  }, [vehicleMode, selectedVehicleId, manualVehicle]);
+
+  const buildSearchQueryParams = useCallback(
+    (cursorVal = null) => {
+      const params = {
+        ...buildVehicleQueryParams(),
+        sort: sortBy === 'relevance' ? 'updated_desc' : sortBy,
+        limit: 20,
+      };
+      if (searchTerm.trim()) params.q = searchTerm.trim();
+      if (categoryFilter !== 'all') params.category = categoryFilter;
+      if (brandFilter !== 'all') params.brand = brandFilter;
+      if (availabilityFilter !== 'all') params.availability = availabilityFilter;
+      if (conditionFilter !== 'all') params.condition = conditionFilter;
+      if (warrantyFilter === 'with_warranty') params.with_warranty = 1;
+      if (compatibilityFilter !== 'all') params.compatibility = compatibilityFilter;
+      if (minPrice !== '') params.min_price = minPrice;
+      if (maxPrice !== '') params.max_price = maxPrice;
+      if (cursorVal) params.cursor = cursorVal;
+      return params;
+    },
+    [
+      buildVehicleQueryParams,
+      sortBy,
+      searchTerm,
+      categoryFilter,
+      brandFilter,
+      availabilityFilter,
+      conditionFilter,
+      warrantyFilter,
+      compatibilityFilter,
+      minPrice,
+      maxPrice,
+    ]
+  );
+
+  const fetchLiveParts = useCallback(
+    async (signal) => {
+      if (isDemonstrationMode) return;
+      const min = minPrice !== '' ? Number(minPrice) : null;
+      const max = maxPrice !== '' ? Number(maxPrice) : null;
+      if (min !== null && max !== null && min > max) {
+        setPartsError('Minimum price cannot exceed maximum price.');
+        setLiveParts([]);
+        setHasMore(false);
+        setNextCursor(null);
+        return;
+      }
+
+      const seq = searchReqSeqRef.current + 1;
+      searchReqSeqRef.current = seq;
+      setPartsLoading(true);
+      setPartsError('');
+      try {
+        const { data } = await vehicleOwnerApi.getSpareParts(buildSearchQueryParams(null), signal);
+        if (searchReqSeqRef.current !== seq) return;
+        setLiveParts(Array.isArray(data?.items) ? data.items : []);
+        setHasMore(Boolean(data?.has_more));
+        setNextCursor(data?.next_cursor || null);
+      } catch (err) {
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+        if (searchReqSeqRef.current !== seq) return;
+        setPartsError(err?.response?.data?.message || 'Unable to load spare parts from the server.');
+        setLiveParts([]);
+        setHasMore(false);
+        setNextCursor(null);
+      } finally {
+        if (searchReqSeqRef.current === seq) {
+          setPartsLoading(false);
+        }
+      }
+    },
+    [isDemonstrationMode, minPrice, maxPrice, buildSearchQueryParams]
+  );
+
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    let cancelled = false;
+    vehicleOwnerApi
+      .getSparePartFilters()
+      .then(({ data }) => {
+        if (!cancelled && Array.isArray(data?.filters?.categories)) {
+          setLiveCategories(data.filters.categories.map((c) => c.name).filter(Boolean));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemonstrationMode]);
+
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetchLiveParts(controller.signal);
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isDemonstrationMode, fetchLiveParts]);
+
+  const handleLoadMore = async () => {
+    if (isDemonstrationMode || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const { data } = await vehicleOwnerApi.getSpareParts(buildSearchQueryParams(nextCursor));
+      const newItems = Array.isArray(data?.items) ? data.items : [];
+      setLiveParts((prev) => {
+        const existingIds = new Set(prev.map((p) => p.id));
+        return [...prev, ...newItems.filter((p) => !existingIds.has(p.id))];
+      });
+      setHasMore(Boolean(data?.has_more));
+      setNextCursor(data?.next_cursor || null);
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Failed to load more spare parts.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isDemonstrationMode || activeTab !== 'compare' || comparisonParts.length < 2) {
+      setLiveCompare(null);
+      setCompareError('');
+      return;
+    }
+    let cancelled = false;
+    setCompareLoading(true);
+    setCompareError('');
+    vehicleOwnerApi
+      .compareSpareParts({
+        part_ids: comparisonParts.map((p) => p.id),
+        ...buildVehicleQueryParams(),
+      })
+      .then(({ data }) => {
+        if (!cancelled) {
+          setLiveCompare(data);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setCompareError(err?.response?.data?.message || 'Unable to compare selected spare parts.');
+          setLiveCompare(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCompareLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemonstrationMode, activeTab, comparisonParts, buildVehicleQueryParams]);
+
+  const categoriesList = isDemonstrationMode
+    ? SPARE_PART_CATEGORIES
+    : liveCategories.length > 0
+      ? liveCategories
+      : [...new Set(liveParts.map((p) => p.category).filter(Boolean))];
+
   const manufacturers = useMemo(() => {
-    return [...new Set(DEMO_SPARE_PARTS.map((p) => p.brand).filter(Boolean))];
-  }, []);
+    const src = isDemonstrationMode ? DEMO_SPARE_PARTS : liveParts;
+    return [...new Set(src.map((p) => p.brand).filter(Boolean))];
+  }, [isDemonstrationMode, liveParts]);
 
   const filteredParts = useMemo(() => {
+    if (!isDemonstrationMode) {
+      return liveParts;
+    }
     const term = searchTerm.trim().toLowerCase();
     const min = minPrice !== '' ? Number(minPrice) : null;
     const max = maxPrice !== '' ? Number(maxPrice) : null;
@@ -170,6 +362,8 @@ export default function SparePartsFinderPage() {
       return 0;
     });
   }, [
+    isDemonstrationMode,
+    liveParts,
     searchTerm,
     categoryFilter,
     brandFilter,
@@ -257,13 +451,72 @@ export default function SparePartsFinderPage() {
     }, 350);
   };
 
-  // Price Comparison helpers (VO-10: strict equivalence check)
-  const priceComparison = useMemo(
-    () => evaluatePriceComparisonEligibility(comparisonParts),
-    [comparisonParts]
-  );
+  // Price Comparison helpers (VO-10: strict equivalence check; backend authoritative in live mode)
+  const priceComparison = useMemo(() => {
+    if (!isDemonstrationMode && liveCompare?.comparison) {
+      return {
+        comparable: Boolean(liveCompare.comparison.equivalent),
+        lowestPrice: liveCompare.comparison.lowest_price ?? null,
+        lowestIds: liveCompare.comparison.lowest_price_part_ids || [],
+        reason: liveCompare.comparison.reason || '',
+      };
+    }
+    const demoEval = evaluatePriceComparisonEligibility(comparisonParts);
+    return { ...demoEval, lowestIds: [] };
+  }, [isDemonstrationMode, liveCompare, comparisonParts]);
   const comparableParts = priceComparison.comparable;
   const lowestComparablePrice = priceComparison.lowestPrice;
+
+  const displayedComparisonItems =
+    !isDemonstrationMode && Array.isArray(liveCompare?.items) && liveCompare.items.length > 0
+      ? liveCompare.items
+      : comparisonParts;
+
+  const getPartCompatibilityDisplay = (part) => {
+    if (!isDemonstrationMode && part?.compatibility?.status) {
+      const st = part.compatibility.status;
+      const badgeClass =
+        st === 'compatible'
+          ? 'vo-badge--green'
+          : st === 'universal'
+            ? 'vo-badge--blue'
+            : st === 'unconfirmed'
+              ? 'vo-badge--amber'
+              : 'vo-badge--slate';
+      return { ...part.compatibility, badgeClass };
+    }
+    return computeCompatibility(part, activeVehicle);
+  };
+
+  const handleOpenPartDetails = async (part) => {
+    setDetailsPart(part);
+    if (!isDemonstrationMode && part?.id) {
+      try {
+        const { data } = await vehicleOwnerApi.getSparePart(part.id, buildVehicleQueryParams());
+        if (data?.part) {
+          setDetailsPart(data.part);
+        }
+      } catch {
+        // Keep summary card data if refresh fails
+      }
+    }
+  };
+
+  const handleViewShopInfo = async (shopId) => {
+    if (isDemonstrationMode) {
+      const matchedShop = DEMO_SHOPS.find((s) => s.id === shopId) || null;
+      setDetailsShop(matchedShop);
+      return;
+    }
+    try {
+      const { data } = await vehicleOwnerApi.getSparePartShop(shopId);
+      if (data?.shop) {
+        setDetailsShop(data.shop);
+      }
+    } catch (err) {
+      showToast(err?.response?.data?.message || 'Shop details are currently unavailable.');
+    }
+  };
 
   return (
     <div className="vo-page">
@@ -376,7 +629,7 @@ export default function SparePartsFinderPage() {
               aria-label="Filter by category"
             >
               <option value="all">All Categories</option>
-              {SPARE_PART_CATEGORIES.map((c) => (
+              {categoriesList.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
@@ -467,7 +720,8 @@ export default function SparePartsFinderPage() {
               onChange={(e) => setSortBy(e.target.value)}
               aria-label="Sort spare parts"
             >
-              <option value="relevance">Sort: Relevance</option>
+              {isDemonstrationMode && <option value="relevance">Sort: Relevance</option>}
+              <option value="updated_desc">Recently Updated</option>
               <option value="price_asc">Price: Low to High</option>
               <option value="price_desc">Price: High to Low</option>
               <option value="name_asc">Part Name: A–Z</option>
@@ -480,7 +734,18 @@ export default function SparePartsFinderPage() {
           </div>
 
           {/* Results Grid */}
-          {filteredParts.length === 0 ? (
+          {partsError && (
+            <div className="vo-card vo-card--padded" style={{ borderColor: '#fecaca', background: '#fef2f2', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span className="vo-error-text">{partsError}</span>
+              <button type="button" className="vo-btn vo-btn--secondary vo-btn--sm" onClick={() => fetchLiveParts()}>
+                Retry
+              </button>
+            </div>
+          )}
+
+          {partsLoading ? (
+            <div className="vo-empty-state">Loading spare parts...</div>
+          ) : filteredParts.length === 0 ? (
             <div className="vo-empty-state">
               <h3 style={{ margin: '0 0 8px', color: '#0f172a' }}>No spare parts match your filters</h3>
               <p style={{ margin: '0 0 14px', fontSize: '0.88rem' }}>
@@ -491,78 +756,100 @@ export default function SparePartsFinderPage() {
               </button>
             </div>
           ) : (
-            <div className="vo-vehicles-grid">
-              {filteredParts.map((part) => {
-                const avail = formatAvailabilityBadge(part.availability);
-                const compat = computeCompatibility(part, activeVehicle);
-                const isCompared = comparisonParts.some((c) => c.id === part.id);
+            <>
+              <div className="vo-vehicles-grid">
+                {filteredParts.map((part) => {
+                  const avail = formatAvailabilityBadge(part.availability);
+                  const compat = getPartCompatibilityDisplay(part);
+                  const isCompared = comparisonParts.some((c) => c.id === part.id);
 
-                return (
-                  <article key={part.id} className="vo-vehicle-card">
-                    <div className="vo-vehicle-media" style={{ height: '132px' }}>
-                      <div className="vo-vehicle-fallback-icon">
-                        <span>{part.category}</span>
-                      </div>
-                      <div className="vo-vehicle-top-badges">
-                        <span className={`vo-badge ${avail.cls}`}>{avail.label}</span>
-                        <span className="vo-badge vo-badge--slate">Demo</span>
-                      </div>
-                    </div>
-
-                    <div className="vo-vehicle-body">
-                      <div>
-                        <h3 className="vo-vehicle-title">{part.name}</h3>
-                        <div className="vo-vehicle-sub">
-                          {part.brand} &bull; {part.part_number}
+                  return (
+                    <article key={part.id} className="vo-vehicle-card">
+                      <div className="vo-vehicle-media" style={{ height: '132px' }}>
+                        {part.image_url ? (
+                          <img src={part.image_url} alt={part.name} />
+                        ) : (
+                          <div className="vo-vehicle-fallback-icon">
+                            <span>{part.category || 'Spare Part'}</span>
+                          </div>
+                        )}
+                        <div className="vo-vehicle-top-badges">
+                          <span className={`vo-badge ${avail.cls}`}>{avail.label}</span>
+                          {isDemonstrationMode && <span className="vo-badge vo-badge--slate">Demo</span>}
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                        <span className={`vo-badge ${compat.badgeClass}`}>{compat.label}</span>
-                        {part.condition && <span className="vo-badge vo-badge--slate">{part.condition}</span>}
-                      </div>
-
-                      <div className="vo-vehicle-specs">
+                      <div className="vo-vehicle-body">
                         <div>
-                          <span className="vo-spec-label">Price</span>
-                          <span className="vo-spec-value">LKR {part.price.toLocaleString()}</span>
+                          <h3 className="vo-vehicle-title">{part.name}</h3>
+                          <div className="vo-vehicle-sub">
+                            {part.brand || 'Manufacturer N/A'} &bull; {part.part_number || 'Part No. N/A'}
+                          </div>
                         </div>
-                        <div>
-                          <span className="vo-spec-label">Shop</span>
-                          <span className="vo-spec-value">{part.shop_name}</span>
-                        </div>
-                        <div>
-                          <span className="vo-spec-label">Warranty</span>
-                          <span className="vo-spec-value">{part.warranty || 'Not specified'}</span>
-                        </div>
-                        <div>
-                          <span className="vo-spec-label">Location</span>
-                          <span className="vo-spec-value">{part.shop_city || 'Not specified'}</span>
-                        </div>
-                      </div>
 
-                      <div className="vo-vehicle-actions">
-                        <button
-                          type="button"
-                          className="vo-btn vo-btn--primary vo-btn--sm"
-                          onClick={() => setDetailsPart(part)}
-                        >
-                          View Details
-                        </button>
-                        <button
-                          type="button"
-                          className="vo-btn vo-btn--secondary vo-btn--sm"
-                          disabled={isCompared}
-                          onClick={() => handleAddToComparison(part)}
-                        >
-                          {isCompared ? 'In Comparison' : '+ Compare'}
-                        </button>
-                      </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          <span className={`vo-badge ${compat.badgeClass}`}>{compat.label}</span>
+                          {part.condition && <span className="vo-badge vo-badge--slate">{part.condition}</span>}
+                        </div>
+
+                        <div className="vo-vehicle-specs">
+                          <div>
+                            <span className="vo-spec-label">Price</span>
+                            <span className="vo-spec-value">
+                              {typeof part.price === 'number'
+                                ? `${part.currency || 'LKR'} ${part.price.toLocaleString()}`
+                                : 'Price not listed'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="vo-spec-label">Shop</span>
+                            <span className="vo-spec-value">{part.shop_name}</span>
+                          </div>
+                          <div>
+                            <span className="vo-spec-label">Warranty</span>
+                            <span className="vo-spec-value">{part.warranty || 'Not specified'}</span>
+                          </div>
+                          <div>
+                            <span className="vo-spec-label">Location</span>
+                            <span className="vo-spec-value">{part.shop_city || 'Not specified'}</span>
+                          </div>
+                        </div>
+
+                        <div className="vo-vehicle-actions">
+                          <button
+                            type="button"
+                            className="vo-btn vo-btn--primary vo-btn--sm"
+                            onClick={() => handleOpenPartDetails(part)}
+                          >
+                            View Details
+                          </button>
+                          <button
+                            type="button"
+                            className="vo-btn vo-btn--secondary vo-btn--sm"
+                            disabled={isCompared}
+                            onClick={() => handleAddToComparison(part)}
+                          >
+                            {isCompared ? 'In Comparison' : '+ Compare'}
+                          </button>
+                        </div>
                     </div>
                   </article>
                 );
               })}
-            </div>
+              </div>
+              {!isDemonstrationMode && hasMore && (
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    className="vo-btn vo-btn--secondary"
+                    disabled={loadingMore}
+                    onClick={handleLoadMore}
+                  >
+                    {loadingMore ? 'Loading more...' : 'Load More Spare Parts'}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -799,7 +1086,17 @@ export default function SparePartsFinderPage() {
             </div>
           ) : (
             <>
-              {!comparableParts && comparisonParts.length > 1 && (
+              {compareLoading && (
+                <div className="vo-demo-banner" role="status">
+                  <span>Refreshing live comparison prices...</span>
+                </div>
+              )}
+              {compareError && (
+                <div className="vo-card vo-card--padded" style={{ borderColor: '#fecaca', background: '#fef2f2' }}>
+                  <span className="vo-error-text">{compareError}</span>
+                </div>
+              )}
+              {!comparableParts && displayedComparisonItems.length > 1 && (
                 <div
                   style={{
                     background: '#fffbeb',
@@ -819,7 +1116,7 @@ export default function SparePartsFinderPage() {
                   <tbody>
                     <tr>
                       <th>Part Name</th>
-                      {comparisonParts.map((p) => (
+                      {displayedComparisonItems.map((p) => (
                         <td key={p.id}>
                           <strong>{p.name}</strong>
                           <div style={{ fontSize: '0.76rem', color: '#64748b' }}>{p.category}</div>
@@ -828,15 +1125,15 @@ export default function SparePartsFinderPage() {
                     </tr>
                     <tr>
                       <th>Part Number</th>
-                      {comparisonParts.map((p) => <td key={p.id}>{p.part_number || '—'}</td>)}
+                      {displayedComparisonItems.map((p) => <td key={p.id}>{p.part_number || '—'}</td>)}
                     </tr>
                     <tr>
                       <th>Manufacturer</th>
-                      {comparisonParts.map((p) => <td key={p.id}>{p.brand || '—'}</td>)}
+                      {displayedComparisonItems.map((p) => <td key={p.id}>{p.brand || '—'}</td>)}
                     </tr>
                     <tr>
                       <th>Shop &amp; Location</th>
-                      {comparisonParts.map((p) => (
+                      {displayedComparisonItems.map((p) => (
                         <td key={p.id}>
                           {p.shop_name}
                           {p.shop_city ? ` (${p.shop_city})` : ''}
@@ -845,11 +1142,18 @@ export default function SparePartsFinderPage() {
                     </tr>
                     <tr>
                       <th>Price (LKR)</th>
-                      {comparisonParts.map((p) => {
-                        const isLowest = lowestComparablePrice !== null && p.price === lowestComparablePrice;
+                      {displayedComparisonItems.map((p) => {
+                        const isLowest =
+                          comparableParts &&
+                          lowestComparablePrice !== null &&
+                          (priceComparison.lowestIds.length > 0
+                            ? priceComparison.lowestIds.includes(p.id)
+                            : p.price === lowestComparablePrice);
                         return (
                           <td key={p.id} className={isLowest ? 'vo-lowest-price' : ''}>
-                            LKR {p.price.toLocaleString()}
+                            {typeof p.price === 'number'
+                              ? `${p.currency || 'LKR'} ${p.price.toLocaleString()}`
+                              : 'Price not listed'}
                             {isLowest && (
                               <div style={{ fontSize: '0.72rem', fontWeight: 700 }}>
                                 Lowest Listed Price
@@ -861,7 +1165,7 @@ export default function SparePartsFinderPage() {
                     </tr>
                     <tr>
                       <th>Availability</th>
-                      {comparisonParts.map((p) => {
+                      {displayedComparisonItems.map((p) => {
                         const avail = formatAvailabilityBadge(p.availability);
                         return (
                           <td key={p.id}>
@@ -872,8 +1176,8 @@ export default function SparePartsFinderPage() {
                     </tr>
                     <tr>
                       <th>Compatibility</th>
-                      {comparisonParts.map((p) => {
-                        const comp = computeCompatibility(p, activeVehicle);
+                      {displayedComparisonItems.map((p) => {
+                        const comp = getPartCompatibilityDisplay(p);
                         return (
                           <td key={p.id}>
                             <span className={`vo-badge ${comp.badgeClass}`}>{comp.label}</span>
@@ -883,25 +1187,25 @@ export default function SparePartsFinderPage() {
                     </tr>
                     <tr>
                       <th>Condition</th>
-                      {comparisonParts.map((p) => <td key={p.id}>{p.condition || '—'}</td>)}
+                      {displayedComparisonItems.map((p) => <td key={p.id}>{p.condition || '—'}</td>)}
                     </tr>
                     <tr>
                       <th>Warranty</th>
-                      {comparisonParts.map((p) => <td key={p.id}>{p.warranty || 'Not specified'}</td>)}
+                      {displayedComparisonItems.map((p) => <td key={p.id}>{p.warranty || 'Not specified'}</td>)}
                     </tr>
                     <tr>
                       <th>Last Updated</th>
-                      {comparisonParts.map((p) => <td key={p.id}>{p.last_updated || '—'}</td>)}
+                      {displayedComparisonItems.map((p) => <td key={p.id}>{p.last_updated || '—'}</td>)}
                     </tr>
                     <tr>
                       <th>Actions</th>
-                      {comparisonParts.map((p) => (
+                      {displayedComparisonItems.map((p) => (
                         <td key={p.id}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                             <button
                               type="button"
                               className="vo-btn vo-btn--primary vo-btn--sm"
-                              onClick={() => setDetailsPart(p)}
+                              onClick={() => handleOpenPartDetails(p)}
                             >
                               View Details
                             </button>
@@ -936,7 +1240,7 @@ export default function SparePartsFinderPage() {
       {/* Details Modal */}
       <SparePartDetailsModal
         part={detailsPart}
-        compatibility={detailsPart ? computeCompatibility(detailsPart, activeVehicle) : null}
+        compatibility={detailsPart ? getPartCompatibilityDisplay(detailsPart) : null}
         isCompared={detailsPart ? comparisonParts.some((c) => c.id === detailsPart.id) : false}
         onClose={() => setDetailsPart(null)}
         onAddToComparison={handleAddToComparison}
@@ -945,10 +1249,7 @@ export default function SparePartsFinderPage() {
           setSearchTerm('');
           setActiveTab('search');
         }}
-        onViewShop={(shopId) => {
-          const matchedShop = DEMO_SHOPS.find((s) => s.id === shopId) || null;
-          setDetailsShop(matchedShop);
-        }}
+        onViewShop={handleViewShopInfo}
       />
 
       {/* Shop Details Modal */}

@@ -42,7 +42,7 @@
 | VO-13 | Diagnosis history date filtering | Passed automated testing | `isWithinDateRange` + From/To date inputs in `AIDiagnosisPage.jsx` + unit test | Phase 05.6 |
 | VO-14 | Shop information navigation | Verified by source inspection | `SparePartsFinderPage.jsx` / `SparePartDetailsModal.jsx` open `ProviderDetailsModal` | Phase 05.6 |
 | VO-15 | Spare part inquiry navigation | Verified by source inspection | Navigates to `/vehicle-owner/messages-support?partId=...` without auto-submitting | Phase 05.6 |
-| VO-16 | Actual spare part and diagnosis data | Deferred to a later phase | Demonstration catalogue/fixtures only | Phase 06 / 14 / 15 |
+| VO-16 | Actual spare part and diagnosis data | Partially resolved | Spare part discovery (`spare_parts`, `categories_parts`, `shops`, `providers`) implemented & isolated-tested in Phase 06.4; diagnosis data remains pending Phase 06.6 / 14 | Phase 06.6 / 14 |
 | VO-17 | Diagnosis & Spare Parts browser test | Pending manual verification | Live browser execution pending | Manual QA |
 | VO-18 | Real nearby provider calculations | Deferred to a later phase | Google Maps distance/geocoding pending | Phase 16 |
 | VO-19 | Provider rating filters | Verified by source inspection | `DEMO_SERVICE_CENTRES` and `DEMO_MECHANICS` omit fabricated ratings; rating filters deferred until real review aggregates exist | Phase 06 |
@@ -82,6 +82,27 @@
 | VO-53 | Isolated test coverage review | Passed automated testing | Service-level (`FirebaseVehicleOwnerProfileServiceTest`) & controller-level (`VehicleOwnerProfileTest`) suites verify auth, validation, transactions, and path boundaries | Phase 06.2 |
 | VO-54 | Local avatar storage cross-machine limitation | Deferred to a later phase | Private local files (`storage/app/private/vehicle-owner-avatars`) are not shared across machines; fallback avatar renders if 404; cloud object storage deferred to Phase 20 | Phase 20 |
 | VO-55 | Cross-device session revocation after password change | Deferred to a later phase | Firebase refresh-token revocation across other devices requires Admin SDK `revokeRefreshTokens` workflow | Phase 19 |
+| VO-56 | My Activities filter and card alignment | Pending manual verification | User confirmed alignment fixes in browser; full viewport/workflow QA pending | Phase 06.3 / Manual QA |
+| VO-57 | My Profile & Settings form and card alignment | Pending manual verification | User confirmed alignment fixes in browser; full viewport/workflow QA pending | Phase 06.3 / Manual QA |
+| VO-58 | Messages & Support filter and conversation alignment | Pending manual verification | User confirmed alignment fixes in browser; full viewport/workflow QA pending | Phase 06.3 / Manual QA |
+| VO-59 | My Reviews blank page runtime defect | Passed automated testing | Fixed `rv.provider_reply` object-as-React-child crash, `REVIEW_MODERATION_STATUSES` string option mapping, and `DEMO_SERVICE_BOOKINGS` field fallbacks in `MyActivitiesPage.jsx` + regression unit test | Phase 06.3 |
+| VO-60 | Shared Vehicle Owner form styling consistency | Verified by source inspection | Unified `.vo-field`, `.vo-input`, `.vo-textarea`, `.vo-label`, `.vo-error-text`, `.vo-empty`, `.vo-card--padded` in `VehicleOwnerPages.css` | Phase 06.3 |
+| VO-61 | Existing legacy vehicle data compatibility | Deferred to a later phase | Dedicated `vehicles` collection leaves existing `users.vehicles` arrays untouched until safe migration policy is approved | Phase 06 / 09 |
+| VO-62 | Backend default vehicle concurrency protection | Verified by source inspection | `FirebaseVehicleOwnerVehicleService` updates `vehicles.is_default` + `users.default_vehicle_id` inside Firestore `runTransaction` | Phase 06.3 |
+| VO-63 | Persistent vehicle image storage limitations | Deferred to a later phase | Private local files (`storage/app/private/vehicle-owner-vehicles`) are not shared across machines; cloud object storage deferred to Phase 20 | Phase 20 |
+| VO-64 | Historical vehicle deletion dependencies | Deferred to a later phase | Soft-archival/reference preservation policy documented; booking/request FK checks await Phases 06.6 & 17 | Phase 06.6 / 17 |
+| VO-65 | Vehicle reference integration | Verified by source inspection | `VehicleFormModal.jsx` consumes `vehicleReferenceData` from `VehicleOwnerContext` | Phase 06.3 |
+| VO-66 | Vehicle service-level testing | Passed automated testing | Added `FirebaseVehicleOwnerVehicleServiceTest.php` covering missing/cross-owner docs, transactional first-default creation, and default promotion on delete | Phase 06.4 |
+| VO-67 | Vehicle image safety | Passed automated testing | Transactional metadata updates, path ownership checks, and `409` vs `503` cleanup tested in `VehicleOwnerVehicleTest` | Phase 06.3 |
+| VO-68 | Shared vehicle synchronisation | Verified by source inspection | `VehicleOwnerContext` loads genuine vehicles & reference data across all 9 pages in live mode | Phase 06.3 |
+| VO-69 | Public shop and spare part eligibility enforcement | Passed automated testing | `FirebaseVehicleOwnerSparePartService` enforces approved/active/email-verified shop providers on search, details, compare, and shop info | Phase 06.4 |
+| VO-70 | Existing spare part field compatibility | Verified by source inspection | Adapter maps `FirebaseShopOwnerService` `spare_parts` schema (`vehicle_compatibility`, `price`, `stock_quantity`, `availability`) with null-safe fallbacks | Phase 06.4 |
+| VO-71 | Firestore search capabilities and coverage | Deferred to a later phase | Bounded Firestore retrieval (`limit(200)`) with explicit coverage note; full-text search indexing deferred to Phase 09 | Phase 09 |
+| VO-72 | Genuine vehicle compatibility data completeness | Verified by source inspection | `evaluateCompatibility` distinguishes `compatible`, `universal`, `unconfirmed`, and `incompatible` without inventing fitment | Phase 06.4 / 09 |
+| VO-73 | Equivalent part comparison accuracy | Passed automated testing | Server-side `evaluateComparisonEquivalence` enforces matching category, condition, unit, currency, normalised part number, brand, and in-stock status | Phase 06.4 |
+| VO-74 | Genuine spare part image accessibility | Verified by source inspection | Sanitizes `http(s)://` `image_url` values with category fallback when absent | Phase 06.4 |
+| VO-75 | Firestore query and index requirements | Deferred to a later phase | Single-equality `category` query + bounded sort; composite index deployment pending live console | Phase 06.4 / 09 |
+| VO-76 | Genuine spare part live verification | Pending manual verification | Live browser & Firestore integration testing pending with authorised account | Manual QA |
 
 ## 4. Pending Manual Browser Verification Checklist
 

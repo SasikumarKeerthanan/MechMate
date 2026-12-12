@@ -24,19 +24,20 @@ Ownership enforcement via `VehicleOwnerAuth::assertOwnership($record, $ownerCont
 - `GET /api/vehicle-owner/preferences` & `PATCH /api/vehicle-owner/preferences` — Read/update the 8 boolean keys in `users.preferences` (returns defaults on `GET` without writing).
 - **Password Change**: Client-side Firebase Auth `EmailAuthProvider.credential` + `reauthenticateWithCredential` + `updatePassword` + forced token refresh (no Laravel password storage).
 
-### Stage 06.3 – Vehicle Management & Reference Data
-- `GET /api/vehicle-owner/vehicles` — List owner's vehicles (`owner_uid === firebase_uid` or `owner_id === user_doc_id`).
-- `POST /api/vehicle-owner/vehicles` — Create vehicle (`201`, transactional default-vehicle handling if `is_default: true`).
-- `GET /api/vehicle-owner/vehicles/{id}` — Retrieve single vehicle (ownership enforced).
-- `PATCH /api/vehicle-owner/vehicles/{id}` — Update vehicle (ownership enforced).
-- `DELETE /api/vehicle-owner/vehicles/{id}` — Delete vehicle; promotes next vehicle if default was removed.
-- `PATCH /api/vehicle-owner/vehicles/{id}/default` — Transactional single-default enforcement.
-- `GET /api/vehicle-owner/vehicle-reference-data` — Read vehicle types, brands, models, fuel & transmission options (adapting `supported_vehicles` / `categories_*`).
+### Stage 06.3 – Vehicle Management & Reference Data (Implemented)
+- `GET /api/vehicle-owner/vehicle-reference-data` — Returns backend-maintained vehicle types, brands-by-type, models-by-brand, fuel types, transmission types, and year bounds (pending Phase 09 master data harmonisation).
+- `GET /api/vehicle-owner/vehicles` — Owner-scoped listing from `vehicles` (`owner_uid === firebase_uid`), sorted default-first then newest, without internal storage paths.
+- `POST /api/vehicle-owner/vehicles` — Create vehicle (`201`) with server-derived `owner_uid`/`owner_id`, combined `(vehicle_type, brand, model)` validation, and transactional `is_default` + `users.default_vehicle_id` invariant.
+- `GET /api/vehicle-owner/vehicles/{id}`, `PATCH /api/vehicle-owner/vehicles/{id}`, `DELETE /api/vehicle-owner/vehicles/{id}`, `PATCH /api/vehicle-owner/vehicles/{id}/default` — Owner-enforced CRUD and atomic default-vehicle reassignment.
+- `POST/GET/DELETE /api/vehicle-owner/vehicles/{id}/image` — Private Laravel local storage (`vehicle-owner-vehicles/{safe_uid}/{safe_vehicle_id}/{uuid}.{ext}`, JPG/PNG/WEBP ≤ 5 MB) with transactional metadata updates and `Cache-Control: private, no-store, max-age=0`.
 
-### Stage 06.4 – Spare Part Search, Compatibility & Price Comparison
-- `GET /api/vehicle-owner/spare-parts` — Search/filter `spare_parts` by keyword, category, brand, stock, condition, warranty, price range, and compatibility (`limit` + cursor pagination).
-- `GET /api/vehicle-owner/spare-parts/{id}` — Spare part details + public shop summary.
-- `GET /api/vehicle-owner/part-categories` — Read from `categories_parts`.
+### Stage 06.4 – Spare Part Search, Compatibility & Price Comparison (Implemented)
+- `GET /api/vehicle-owner/part-categories` — Active categories from `categories_parts`.
+- `GET /api/vehicle-owner/spare-parts/filters` — Supported filter options (categories, stock statuses, conditions, compatibility options, sort options).
+- `GET /api/vehicle-owner/spare-parts` — Bounded search/filter/sort/cursor pagination over `spare_parts` filtered strictly to approved, active, email-verified shop providers, with registered/manual vehicle compatibility evaluation.
+- `GET /api/vehicle-owner/spare-parts/{id}` — Public spare part details allowlist (excludes ineligible/unapproved shops).
+- `POST /api/vehicle-owner/spare-parts/compare` — Server-side comparison of 2–4 unique part IDs with strict equivalence & purchasable-stock lowest-price evaluation.
+- `GET /api/vehicle-owner/spare-part-shops/{id}` — Public shop details allowlist (excludes `license_number`, `tax_id`, and private documents).
 
 ### Stage 06.5 – Provider Discovery & Service Catalogue
 - `GET /api/vehicle-owner/providers` — List **approved & active** `service_centres` (and `mechanics` when available), excluding unapproved/suspended/unverified providers.

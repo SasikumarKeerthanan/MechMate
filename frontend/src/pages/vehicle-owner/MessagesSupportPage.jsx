@@ -480,9 +480,9 @@ export default function MessagesSupportPage() {
 
       {/* ================= TAB 1: PROVIDER INQUIRIES ================= */}
       {activeTab === 'inquiries' && (
-        <div className="vo-page" style={{ gap: '16px' }}>
+        <div className="vo-page" style={{ gap: '16px', margin: 0, maxWidth: 'none' }}>
           {/* Filters */}
-          <div className="vo-card">
+          <div className="vo-card vo-card--padded">
             <div className="vo-form-grid" style={{ gap: '10px' }}>
               <div className="vo-field">
                 <label className="vo-label" htmlFor="inq-search">Search Inquiries</label>
@@ -595,7 +595,7 @@ export default function MessagesSupportPage() {
                     <button
                       key={inq.id}
                       type="button"
-                      className="vo-card"
+                      className="vo-card vo-card--padded"
                       onClick={() => {
                         setSelectedInquiryId(inq.id);
                         markInquiryRead(inq.id);
@@ -639,7 +639,7 @@ export default function MessagesSupportPage() {
 
               {/* Right: Conversation Details */}
               {activeInquiry && (
-                <div className="vo-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div className="vo-card vo-card--padded" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -740,7 +740,7 @@ export default function MessagesSupportPage() {
 
       {/* ================= TAB 2: SUPPORT TICKETS ================= */}
       {activeTab === 'tickets' && (
-        <div className="vo-page" style={{ gap: '16px' }}>
+        <div className="vo-page" style={{ gap: '16px', margin: 0, maxWidth: 'none' }}>
           {/* Support Ticket Summary Cards */}
           <section className="vo-kpi-grid" aria-label="Support ticket summaries">
             <div className="vo-kpi-card" style={{ '--kpi-accent': '#2563eb', '--kpi-bg': '#eff6ff' }}>
@@ -774,7 +774,7 @@ export default function MessagesSupportPage() {
           </section>
 
           {/* Ticket Filters */}
-          <div className="vo-card">
+          <div className="vo-card vo-card--padded">
             <div className="vo-form-grid" style={{ gap: '10px' }}>
               <div className="vo-field">
                 <label className="vo-label" htmlFor="tkt-search">Search Tickets</label>
@@ -891,7 +891,7 @@ export default function MessagesSupportPage() {
                     <button
                       key={tkt.id}
                       type="button"
-                      className="vo-card"
+                      className="vo-card vo-card--padded"
                       onClick={() => {
                         setSelectedTicketId(tkt.id);
                         markTicketRead(tkt.id);
@@ -925,7 +925,7 @@ export default function MessagesSupportPage() {
 
               {/* Right: Ticket Details */}
               {activeTicket && (
-                <div className="vo-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div className="vo-card vo-card--padded" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -1022,7 +1022,7 @@ export default function MessagesSupportPage() {
       )}
 
       {/* 6.7 Frequently Asked Questions */}
-      <section className="vo-card" aria-label="Frequently Asked Questions">
+      <section className="vo-card vo-card--padded" aria-label="Frequently Asked Questions">
         <h3 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: '#0f172a' }}>
           Frequently Asked Questions
         </h3>

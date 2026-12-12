@@ -13,6 +13,8 @@ use App\Http\Controllers\Api\ProviderOnboardingController;
 use App\Http\Controllers\Api\ServiceCentre\ServiceCentreController;
 use App\Http\Controllers\Api\ShopOwner\ShopOwnerController;
 use App\Http\Controllers\Api\VehicleOwner\VehicleOwnerProfileController;
+use App\Http\Controllers\Api\VehicleOwner\VehicleOwnerSparePartController;
+use App\Http\Controllers\Api\VehicleOwner\VehicleOwnerVehicleController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -173,4 +175,24 @@ Route::prefix('vehicle-owner')->middleware(['firebase.auth', 'role:Vehicle Owner
     Route::delete('/profile/avatar', [VehicleOwnerProfileController::class, 'destroyAvatar']);
     Route::get('/preferences',       [VehicleOwnerProfileController::class, 'getPreferences']);
     Route::patch('/preferences',     [VehicleOwnerProfileController::class, 'updatePreferences']);
+
+    // Phase 06.3: Vehicle Management, Reference Data & Vehicle Images
+    Route::get('/vehicle-reference-data',  [VehicleOwnerVehicleController::class, 'referenceData']);
+    Route::get('/vehicles',                [VehicleOwnerVehicleController::class, 'index']);
+    Route::post('/vehicles',               [VehicleOwnerVehicleController::class, 'store']);
+    Route::get('/vehicles/{id}',           [VehicleOwnerVehicleController::class, 'show']);
+    Route::patch('/vehicles/{id}',         [VehicleOwnerVehicleController::class, 'update']);
+    Route::delete('/vehicles/{id}',        [VehicleOwnerVehicleController::class, 'destroy']);
+    Route::patch('/vehicles/{id}/default', [VehicleOwnerVehicleController::class, 'setDefault']);
+    Route::post('/vehicles/{id}/image',    [VehicleOwnerVehicleController::class, 'uploadImage']);
+    Route::get('/vehicles/{id}/image',     [VehicleOwnerVehicleController::class, 'showImage']);
+    Route::delete('/vehicles/{id}/image',  [VehicleOwnerVehicleController::class, 'destroyImage']);
+
+    // Phase 06.4: Customer-Facing Spare Part Discovery, Compatibility & Price Comparison
+    Route::get('/part-categories',        [VehicleOwnerSparePartController::class, 'categories']);
+    Route::get('/spare-parts/filters',    [VehicleOwnerSparePartController::class, 'filterOptions']);
+    Route::post('/spare-parts/compare',   [VehicleOwnerSparePartController::class, 'compare']);
+    Route::get('/spare-parts',            [VehicleOwnerSparePartController::class, 'index']);
+    Route::get('/spare-parts/{id}',       [VehicleOwnerSparePartController::class, 'show']);
+    Route::get('/spare-part-shops/{id}',  [VehicleOwnerSparePartController::class, 'showShop']);
 });

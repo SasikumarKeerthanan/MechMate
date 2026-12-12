@@ -1,6 +1,7 @@
 /* ── Vehicle Owner Pages: Shared Styles ──────────────────────────────────── */
 
 .vo-page {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -861,4 +862,68 @@
   .vo-split-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ── Shared Card Padding & Form Control Aliases (Phase 06.3 UI Fix) ─────── */
+.vo-card--padded {
+  padding: 20px 22px;
+}
+
+.vo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vo-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.vo-input,
+.vo-textarea,
+.vo-field .vo-select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.88rem;
+  font-family: inherit;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.vo-input:focus,
+.vo-textarea:focus,
+.vo-field .vo-select:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.vo-input:disabled,
+.vo-textarea:disabled,
+.vo-field .vo-select:disabled {
+  background: #f1f5f9;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+.vo-error-text {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #dc2626;
+}
+
+.vo-empty {
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 14px;
+  padding: 32px 20px;
+  text-align: center;
+  color: #64748b;
+  font-size: 0.88rem;
 }

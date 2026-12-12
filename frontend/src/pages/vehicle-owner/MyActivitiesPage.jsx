@@ -78,9 +78,7 @@ function getReviewBadgeClass(status) {
 
 function formatModerationLabel(status) {
   if (!status) return 'Pending Moderation';
-  const found = REVIEW_MODERATION_STATUSES.find((s) => s.value === status);
-  if (found) return found.label;
-  return status.charAt(0).toUpperCase() + status.slice(1);
+  return String(status).charAt(0).toUpperCase() + String(status).slice(1);
 }
 
 function formatTargetType(type) {
@@ -325,20 +323,22 @@ export default function MyActivitiesPage() {
           provider_id: b.provider_id,
           provider_name: b.provider_name,
           target_type: 'service_center',
-          subtitle: `${b.service_name} • ${b.vehicle_label} • ${b.preferred_date}`,
+          subtitle: `${b.service_name} • ${b.vehicle_label || b.vehicle_name || 'Vehicle'} • ${b.preferred_date || b.scheduled_date || ''}`,
         });
       }
     });
     emergencyRequests.forEach((r) => {
-      if (r.status === 'Completed' && r.mechanic_id && !hasReviewForActivity(reviews, 'mechanic_request', r.id)) {
+      const mechId = r.mechanic_id || r.mechanic?.id;
+      const mechName = r.mechanic_name || r.mechanic?.name || 'Assigned Mechanic';
+      if (r.status === 'Completed' && mechId && !hasReviewForActivity(reviews, 'mechanic_request', r.id) && !hasReviewForActivity(reviews, 'assistance', r.id)) {
         items.push({
           activity_id: r.id,
           activity_type: 'mechanic_request',
           activity_reference: r.reference_no || r.id,
-          provider_id: r.mechanic_id,
-          provider_name: r.mechanic_name || 'Assigned Mechanic',
+          provider_id: mechId,
+          provider_name: mechName,
           target_type: 'mechanic',
-          subtitle: `${r.breakdown_category} • ${r.vehicle_label} • ${(r.created_at || '').slice(0, 10)}`,
+          subtitle: `${r.breakdown_category} • ${r.vehicle_label || r.vehicle_name || 'Vehicle'} • ${(r.created_at || '').slice(0, 10)}`,
         });
       }
     });
@@ -643,8 +643,8 @@ export default function MyActivitiesPage() {
 
       {/* ================= TAB 1: SERVICE BOOKINGS ================= */}
       {activeTab === 'bookings' && (
-        <div className="vo-page" style={{ gap: '16px' }}>
-          <div className="vo-card">
+        <div className="vo-page" style={{ gap: '16px', margin: 0, maxWidth: 'none' }}>
+          <div className="vo-card vo-card--padded">
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
               {[
                 { key: 'all', label: 'All Bookings' },
@@ -778,7 +778,7 @@ export default function MyActivitiesPage() {
                 const canReview = b.status === 'Completed' && !hasReview;
 
                 return (
-                  <article key={b.id} className="vo-card">
+                  <article key={b.id} className="vo-card vo-card--padded">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -796,8 +796,8 @@ export default function MyActivitiesPage() {
 
                       <div style={{ textAlign: 'right' }}>
                         <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#0f172a' }}>
-                          {b.estimated_price_lkr
-                            ? `LKR ${Number(b.estimated_price_lkr).toLocaleString()}`
+                          {(b.estimated_price_lkr ?? b.estimated_price)
+                            ? `LKR ${Number(b.estimated_price_lkr ?? b.estimated_price).toLocaleString()}`
                             : 'Estimate pending'}
                         </div>
                         <div style={{ fontSize: '0.78rem', color: '#64748b' }}>Estimated Service Charge</div>
@@ -807,18 +807,18 @@ export default function MyActivitiesPage() {
                     <div className="vo-vehicle-specs" style={{ marginTop: '12px' }}>
                       <div>
                         <span className="vo-spec-label">Service</span>
-                        <span className="vo-spec-value">{b.service_name}</span>
+                        <span className="vo-spec-value">{b.service_name || 'Not specified'}</span>
                       </div>
                       <div>
                         <span className="vo-spec-label">Vehicle</span>
-                        <span className="vo-spec-value">{b.vehicle_label}</span>
+                        <span className="vo-spec-value">{b.vehicle_label || b.vehicle_name || 'Not specified'}</span>
                       </div>
                       <div>
                         <span className="vo-spec-label">
                           {b.is_preferred_only ? 'Preferred Date & Time' : 'Appointment Date & Time'}
                         </span>
                         <span className="vo-spec-value">
-                          {b.preferred_date} at {b.preferred_time}
+                          {b.preferred_date || b.scheduled_date || 'Date pending'} at {b.preferred_time || 'Time pending'}
                         </span>
                       </div>
                     </div>
@@ -894,8 +894,8 @@ export default function MyActivitiesPage() {
 
       {/* ================= TAB 2: MECHANIC REQUESTS ================= */}
       {activeTab === 'requests' && (
-        <div className="vo-page" style={{ gap: '16px' }}>
-          <div className="vo-card">
+        <div className="vo-page" style={{ gap: '16px', margin: 0, maxWidth: 'none' }}>
+          <div className="vo-card vo-card--padded">
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
               {[
                 { key: 'all', label: 'All Requests' },
@@ -1029,7 +1029,7 @@ export default function MyActivitiesPage() {
                 const canReview = r.status === 'Completed' && Boolean(r.mechanic_id) && !hasReview;
 
                 return (
-                  <article key={r.id} className="vo-card">
+                  <article key={r.id} className="vo-card vo-card--padded">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -1059,15 +1059,15 @@ export default function MyActivitiesPage() {
                     <div className="vo-vehicle-specs" style={{ marginTop: '12px' }}>
                       <div>
                         <span className="vo-spec-label">Vehicle</span>
-                        <span className="vo-spec-value">{r.vehicle_label}</span>
+                        <span className="vo-spec-value">{r.vehicle_label || r.vehicle_name || 'Not specified'}</span>
                       </div>
                       <div>
                         <span className="vo-spec-label">Breakdown Area</span>
-                        <span className="vo-spec-value">{r.location_summary || 'Not specified'}</span>
+                        <span className="vo-spec-value">{r.location_summary || r.location?.address || 'Not specified'}</span>
                       </div>
                       <div>
                         <span className="vo-spec-label">Mechanic</span>
-                        <span className="vo-spec-value">{r.mechanic_name || 'Awaiting assignment'}</span>
+                        <span className="vo-spec-value">{r.mechanic_name || r.mechanic?.name || 'Awaiting assignment'}</span>
                       </div>
                     </div>
 
@@ -1124,9 +1124,9 @@ export default function MyActivitiesPage() {
 
       {/* ================= TAB 3: MY REVIEWS ================= */}
       {activeTab === 'reviews' && (
-        <div className="vo-page" style={{ gap: '16px' }}>
+        <div className="vo-page" style={{ gap: '16px', margin: 0, maxWidth: 'none' }}>
           {/* Eligible Completed Activities */}
-          <div className="vo-card">
+          <div className="vo-card vo-card--padded">
             <h3 style={{ margin: '0 0 6px', fontSize: '1rem', color: '#0f172a' }}>
               Eligible Completed Activities ({eligibleActivities.length})
             </h3>
@@ -1184,7 +1184,7 @@ export default function MyActivitiesPage() {
           </div>
 
           {/* Review Filters */}
-          <div className="vo-card">
+          <div className="vo-card vo-card--padded">
             <div className="vo-form-grid" style={{ gap: '10px' }}>
               <div className="vo-field">
                 <label className="vo-label" htmlFor="rv-search">Search Reviews</label>
@@ -1237,7 +1237,7 @@ export default function MyActivitiesPage() {
                 >
                   <option value="all">All Statuses</option>
                   {REVIEW_MODERATION_STATUSES.map((s) => (
-                    <option key={s.value} value={s.value}>{s.label}</option>
+                    <option key={s} value={s}>{formatModerationLabel(s)}</option>
                   ))}
                 </select>
               </div>
@@ -1280,7 +1280,7 @@ export default function MyActivitiesPage() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {filteredReviews.map((rv) => (
-                <article key={rv.id} className="vo-card">
+                <article key={rv.id} className="vo-card vo-card--padded">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -1314,9 +1314,17 @@ export default function MyActivitiesPage() {
                       }}
                     >
                       <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#1e40af', marginBottom: '4px' }}>
-                        Provider Reply (Read-only{rv.provider_reply_at ? ` • ${rv.provider_reply_at}` : ''})
+                        Provider Reply (Read-only
+                        {(rv.provider_reply?.replied_at || rv.provider_reply_at)
+                          ? ` • ${rv.provider_reply?.replied_at || rv.provider_reply_at}`
+                          : ''}
+                        )
                       </div>
-                      <div style={{ fontSize: '0.85rem', color: '#334155' }}>{rv.provider_reply}</div>
+                      <div style={{ fontSize: '0.85rem', color: '#334155' }}>
+                        {typeof rv.provider_reply === 'string'
+                          ? rv.provider_reply
+                          : rv.provider_reply?.text || ''}
+                      </div>
                     </div>
                   )}
 

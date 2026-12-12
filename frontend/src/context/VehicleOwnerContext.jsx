@@ -3,6 +3,11 @@ import { useAuth } from './AuthContext';
 import { vehicleOwnerApi } from '../api/services';
 import {
   createInitialDemoVehicles,
+  VEHICLE_TYPES,
+  VEHICLE_BRANDS_BY_TYPE,
+  VEHICLE_MODELS_BY_BRAND,
+  FUEL_TYPES,
+  TRANSMISSION_TYPES,
   BOOKING_TERMINAL_STATUSES,
   DEMO_SERVICE_BOOKINGS,
   DEMO_COMPLETED_MECHANIC_REQUESTS,
@@ -35,6 +40,29 @@ export function VehicleOwnerProvider({ children }) {
 
   const [vehicles, setVehicles] = useState(() =>
     DEMO_MODE_ENABLED ? createInitialDemoVehicles() : []
+  );
+  const [vehiclesLoading, setVehiclesLoading] = useState(false);
+  const [vehiclesError, setVehiclesError] = useState('');
+  const [vehicleReferenceData, setVehicleReferenceData] = useState(() =>
+    DEMO_MODE_ENABLED
+      ? {
+          vehicle_types: VEHICLE_TYPES,
+          brands_by_type: VEHICLE_BRANDS_BY_TYPE,
+          models_by_brand: VEHICLE_MODELS_BY_BRAND,
+          fuel_types: FUEL_TYPES,
+          transmission_types: TRANSMISSION_TYPES,
+          year_min: 1950,
+          year_max: new Date().getFullYear() + 1,
+        }
+      : {
+          vehicle_types: [],
+          brands_by_type: {},
+          models_by_brand: {},
+          fuel_types: [],
+          transmission_types: [],
+          year_min: 1950,
+          year_max: new Date().getFullYear() + 1,
+        }
   );
   const [diagnosisRecords, setDiagnosisRecords] = useState(() =>
     DEMO_MODE_ENABLED ? DEMO_DIAGNOSIS_RECORDS : []
@@ -147,6 +175,68 @@ export function VehicleOwnerProvider({ children }) {
     }
   }, []);
 
+  const hydrateVehicleImage = useCallback(
+    async (vehicle, capturedSession) => {
+      if (!vehicle?.has_image || !vehicle?.id) return vehicle;
+      try {
+        const { data: blob } = await vehicleOwnerApi.getVehicleImage(vehicle.id);
+        if (activeSessionRef.current !== capturedSession) return vehicle;
+        if (blob && blob.size > 0) {
+          const url = URL.createObjectURL(blob);
+          trackObjectUrl(url);
+          return { ...vehicle, image_url: url };
+        }
+      } catch {
+        // Missing local file renders fallback icon gracefully
+      }
+      return { ...vehicle, image_url: null };
+    },
+    [trackObjectUrl]
+  );
+
+  const loadVehiclesAndReference = useCallback(async () => {
+    if (DEMO_MODE_ENABLED || !user || user.role !== 'Vehicle Owner' || !user.email_verified) {
+      return;
+    }
+    const capturedSession = activeSessionRef.current;
+    setVehiclesLoading(true);
+    setVehiclesError('');
+    try {
+      const [vehRes, refRes] = await Promise.all([
+        vehicleOwnerApi.getVehicles(),
+        vehicleOwnerApi.getVehicleReferenceData(),
+      ]);
+      if (activeSessionRef.current !== capturedSession) return;
+      if (refRes?.data?.reference_data) {
+        setVehicleReferenceData(refRes.data.reference_data);
+      }
+      const rawList = Array.isArray(vehRes?.data?.vehicles) ? vehRes.data.vehicles : [];
+      const hydrated = await Promise.all(
+        rawList.map((v) => hydrateVehicleImage(v, capturedSession))
+      );
+      if (activeSessionRef.current !== capturedSession) return;
+      setVehicles((prev) => {
+        prev.forEach((old) => {
+          if (old.image_url) revokeObjectUrl(old.image_url);
+        });
+        return hydrated;
+      });
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return;
+      setVehiclesError(
+        err?.response?.data?.message || 'Unable to load your vehicles from the server.'
+      );
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setVehiclesLoading(false);
+      }
+    }
+  }, [user, hydrateVehicleImage, revokeObjectUrl]);
+
+  useEffect(() => {
+    loadVehiclesAndReference();
+  }, [sessionKey, loadVehiclesAndReference]);
+
   const pushActivity = useCallback((type, title, detail, status = 'Updated') => {
     setRecentActivities((prev) => [
       {
@@ -162,7 +252,42 @@ export function VehicleOwnerProvider({ children }) {
   }, []);
 
   const addVehicle = useCallback(
-    (vehicleInput) => {
+    async (vehicleInput) => {
+      if (!DEMO_MODE_ENABLED) {
+        const capturedSession = activeSessionRef.current;
+        const { image_url: _unusedUrl, imageFile, removeImage: _unusedRemove, ...apiPayload } = vehicleInput;
+        const { data } = await vehicleOwnerApi.createVehicle(apiPayload);
+        if (activeSessionRef.current !== capturedSession) return { vehicle: data?.vehicle };
+        let created = data?.vehicle;
+        let imageError = '';
+
+        if (created?.id && imageFile) {
+          try {
+            const fd = new FormData();
+            fd.append('image', imageFile);
+            const imgRes = await vehicleOwnerApi.uploadVehicleImage(created.id, fd);
+            if (activeSessionRef.current === capturedSession && imgRes?.data?.vehicle) {
+              created = await hydrateVehicleImage(imgRes.data.vehicle, capturedSession);
+            }
+          } catch (err) {
+            imageError =
+              err?.response?.data?.message ||
+              'Vehicle was saved, but the image upload failed. You can retry from Edit Vehicle.';
+          }
+        }
+
+        if (activeSessionRef.current === capturedSession && created) {
+          setVehicles((prev) => {
+            const normalized = created.is_default
+              ? prev.map((v) => ({ ...v, is_default: false }))
+              : prev;
+            return [created, ...normalized];
+          });
+        }
+
+        return { vehicle: created, imageError };
+      }
+
       const id = `demo-veh-${Date.now()}`;
       if (vehicleInput.image_url) {
         trackObjectUrl(vehicleInput.image_url);
@@ -184,13 +309,66 @@ export function VehicleOwnerProvider({ children }) {
 
       const label = vehicleInput.nickname?.trim() || `${vehicleInput.brand} ${vehicleInput.model}`;
       pushActivity('vehicle_added', 'Vehicle added (Demo)', `${label} (${vehicleInput.year})`, 'Saved');
-      return id;
+      return { id };
     },
-    [pushActivity, trackObjectUrl]
+    [pushActivity, trackObjectUrl, hydrateVehicleImage]
   );
 
   const updateVehicle = useCallback(
-    (id, updates) => {
+    async (id, updates) => {
+      if (!DEMO_MODE_ENABLED) {
+        const capturedSession = activeSessionRef.current;
+        const { image_url: _unusedUrl, imageFile, removeImage, ...apiPayload } = updates;
+        const { data } = await vehicleOwnerApi.updateVehicle(id, apiPayload);
+        if (activeSessionRef.current !== capturedSession) return { vehicle: data?.vehicle };
+        let updated = data?.vehicle;
+        let imageError = '';
+
+        if (imageFile) {
+          try {
+            const fd = new FormData();
+            fd.append('image', imageFile);
+            const imgRes = await vehicleOwnerApi.uploadVehicleImage(id, fd);
+            if (activeSessionRef.current === capturedSession && imgRes?.data?.vehicle) {
+              updated = await hydrateVehicleImage(imgRes.data.vehicle, capturedSession);
+            }
+          } catch (err) {
+            imageError =
+              err?.response?.data?.message ||
+              'Vehicle details were updated, but the image upload failed.';
+          }
+        } else if (removeImage) {
+          try {
+            const imgRes = await vehicleOwnerApi.removeVehicleImage(id);
+            if (activeSessionRef.current === capturedSession && imgRes?.data?.vehicle) {
+              updated = { ...imgRes.data.vehicle, image_url: null };
+            }
+          } catch (err) {
+            imageError =
+              err?.response?.data?.message ||
+              'Vehicle details were updated, but removing the image failed.';
+          }
+        } else if (updated?.has_image) {
+          updated = await hydrateVehicleImage(updated, capturedSession);
+        }
+
+        if (activeSessionRef.current === capturedSession && updated) {
+          setVehicles((prev) =>
+            prev.map((v) => {
+              if (v.id === id) {
+                if (v.image_url && v.image_url !== updated.image_url) {
+                  revokeObjectUrl(v.image_url);
+                }
+                return updated;
+              }
+              return updated.is_default ? { ...v, is_default: false } : v;
+            })
+          );
+        }
+
+        return { vehicle: updated, imageError };
+      }
+
       if (updates.image_url) {
         trackObjectUrl(updates.image_url);
       }
@@ -218,12 +396,33 @@ export function VehicleOwnerProvider({ children }) {
 
       const label = updates.nickname?.trim() || `${updates.brand} ${updates.model}`;
       pushActivity('vehicle_updated', 'Vehicle updated (Demo)', label, 'Updated');
+      return { success: true };
     },
-    [pushActivity, revokeObjectUrl, trackObjectUrl]
+    [pushActivity, revokeObjectUrl, trackObjectUrl, hydrateVehicleImage]
   );
 
   const removeVehicle = useCallback(
-    (id) => {
+    async (id) => {
+      if (!DEMO_MODE_ENABLED) {
+        const capturedSession = activeSessionRef.current;
+        const { data } = await vehicleOwnerApi.removeVehicle(id);
+        if (activeSessionRef.current !== capturedSession) return data;
+        const replacementId = data?.replacement_default_id || null;
+        setVehicles((prev) => {
+          const target = prev.find((v) => v.id === id);
+          if (target?.image_url) {
+            revokeObjectUrl(target.image_url);
+          }
+          return prev
+            .filter((v) => v.id !== id)
+            .map((v) => ({
+              ...v,
+              is_default: replacementId ? v.id === replacementId : Boolean(v.is_default),
+            }));
+        });
+        return data;
+      }
+
       let removedLabel = 'Vehicle';
       setVehicles((prev) => {
         const target = prev.find((v) => v.id === id);
@@ -238,12 +437,28 @@ export function VehicleOwnerProvider({ children }) {
       });
 
       pushActivity('vehicle_removed', 'Vehicle removed (Demo)', removedLabel, 'Removed');
+      return { deleted: true };
     },
     [pushActivity, revokeObjectUrl]
   );
 
   const setDefaultVehicle = useCallback(
-    (id) => {
+    async (id) => {
+      if (!DEMO_MODE_ENABLED) {
+        const capturedSession = activeSessionRef.current;
+        const { data } = await vehicleOwnerApi.setDefaultVehicle(id);
+        if (activeSessionRef.current !== capturedSession) return data;
+        if (data?.vehicle) {
+          setVehicles((prev) =>
+            prev.map((v) => ({
+              ...v,
+              is_default: v.id === id,
+            }))
+          );
+        }
+        return data;
+      }
+
       let selectedLabel = 'Vehicle';
       setVehicles((prev) =>
         prev.map((v) => {
@@ -255,6 +470,7 @@ export function VehicleOwnerProvider({ children }) {
         })
       );
       pushActivity('default_vehicle', 'Default vehicle changed (Demo)', selectedLabel, 'Default');
+      return { success: true };
     },
     [pushActivity]
   );
@@ -793,6 +1009,10 @@ export function VehicleOwnerProvider({ children }) {
       value={{
         isDemonstrationMode: DEMO_MODE_ENABLED,
         vehicles,
+        vehiclesLoading,
+        vehiclesError,
+        reloadVehicles: loadVehiclesAndReference,
+        vehicleReferenceData,
         defaultVehicle,
         activeRequests,
         emergencyRequests,
