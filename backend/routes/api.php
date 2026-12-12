@@ -195,4 +195,21 @@ Route::prefix('vehicle-owner')->middleware(['firebase.auth', 'role:Vehicle Owner
     Route::get('/spare-parts',            [VehicleOwnerSparePartController::class, 'index']);
     Route::get('/spare-parts/{id}',       [VehicleOwnerSparePartController::class, 'show']);
     Route::get('/spare-part-shops/{id}',  [VehicleOwnerSparePartController::class, 'showShop']);
+
+    // Phase 06.5: Provider Discovery & Service Catalogue
+    Route::get('/service-categories',                 [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerProviderController::class, 'categories']);
+    Route::get('/providers/filters',                  [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerProviderController::class, 'filterOptions']);
+    Route::get('/providers',                          [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerProviderController::class, 'index']);
+    Route::get('/providers/{id}',                     [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerProviderController::class, 'show']);
+    Route::get('/providers/{id}/services',            [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerProviderController::class, 'services']);
+    Route::get('/providers/{id}/supported-vehicles',  [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerProviderController::class, 'supportedVehicles']);
+    Route::get('/providers/{id}/reviews',             [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerProviderController::class, 'reviews']);
+
+    // Phase 06.6: Read-Only Diagnosis, Service Booking & Mechanic Request History
+    Route::get('/diagnoses',                          [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerActivityController::class, 'diagnoses']);
+    Route::get('/diagnoses/{id}',                     [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerActivityController::class, 'showDiagnosis']);
+    Route::get('/service-bookings',                   [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerActivityController::class, 'serviceBookings']);
+    Route::get('/service-bookings/{id}',              [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerActivityController::class, 'showServiceBooking']);
+    Route::get('/mechanic-requests',                  [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerActivityController::class, 'mechanicRequests']);
+    Route::get('/mechanic-requests/{id}',             [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerActivityController::class, 'showMechanicRequest']);
 });

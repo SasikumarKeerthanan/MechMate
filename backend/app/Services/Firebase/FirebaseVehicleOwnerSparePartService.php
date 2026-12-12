@@ -4,6 +4,7 @@ namespace App\Services\Firebase;
 
 use App\Services\Contracts\VehicleOwnerSparePartServiceInterface;
 use App\Services\Contracts\VehicleOwnerVehicleServiceInterface;
+use App\Support\ProviderEligibility;
 use Google\Cloud\Firestore\FirestoreClient;
 use Illuminate\Support\Facades\Log;
 use Kreait\Firebase\Contract\Firestore;
@@ -65,17 +66,7 @@ class FirebaseVehicleOwnerSparePartService implements VehicleOwnerSparePartServi
             return null;
         }
 
-        $status = strtolower((string) ($providerData['status'] ?? ''));
-        $approval = strtolower((string) ($providerData['approval_status'] ?? $status));
-        $emailVerified = (bool) ($providerData['email_verified'] ?? false);
-        $type = strtolower((string) ($providerData['type'] ?? 'shop'));
-
-        if (
-            !in_array($status, self::APPROVED_STATUSES, true) ||
-            $approval !== 'approved' ||
-            !$emailVerified ||
-            !in_array($type, ['shop', 'spare_part_shop', 'shop_owner'], true)
-        ) {
+        if (!ProviderEligibility::isEligible($providerData, ['shop'])) {
             $cache[$shopId] = null;
             return null;
         }
@@ -92,7 +83,7 @@ class FirebaseVehicleOwnerSparePartService implements VehicleOwnerSparePartServi
             'opening_hours'     => $shopData['opening_hours'] ?? null,
             'description'       => $shopData['description'] ?? null,
             'specialty'         => $shopData['specialty'] ?? $providerData['specialty'] ?? null,
-            'image_url'         => $this->sanitizePublicUrl($shopData['logo_url'] ?? $shopData['cover_url'] ?? null),
+            'image_url'         => ProviderEligibility::sanitizePublicUrl($shopData['logo_url'] ?? $shopData['cover_url'] ?? null),
             'verified_provider' => true,
         ];
 

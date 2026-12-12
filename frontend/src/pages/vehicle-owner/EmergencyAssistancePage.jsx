@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
+import { vehicleOwnerApi } from '../../api/services';
 import {
   BREAKDOWN_CATEGORIES,
   DEMO_MECHANICS,
@@ -113,11 +114,65 @@ export default function EmergencyAssistancePage() {
   const [showReview, setShowReview] = useState(false);
   const [cancelModal, setCancelModal] = useState({ isOpen: false, reason: '' });
 
+  // Live API state (!isDemonstrationMode)
+  const [liveMechanics, setLiveMechanics] = useState([]);
+  const [liveActiveRequests, setLiveActiveRequests] = useState([]);
+  const [liveLoadingRequests, setLiveLoadingRequests] = useState(false);
+  const [liveRequestError, setLiveRequestError] = useState('');
+
   useEffect(() => {
-    if (initialMechanicId && DEMO_MECHANICS.some((m) => m.id === initialMechanicId)) {
+    if (isDemonstrationMode) return;
+    const controller = new AbortController();
+
+    vehicleOwnerApi
+      .getProviders({ type: 'mechanic', limit: 20 }, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const payload = res.data?.data || res.data || {};
+        const list = Array.isArray(payload.items) ? payload.items : [];
+        setLiveMechanics(list);
+        if (initialMechanicId && !list.some((m) => m.id === initialMechanicId)) {
+          setSelectedMechanicId('');
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLiveMechanics([]);
+      });
+
+    setLiveLoadingRequests(true);
+    setLiveRequestError('');
+    vehicleOwnerApi
+      .getMechanicRequests({ group: 'active', limit: 20 }, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const payload = res.data?.data || res.data || {};
+        const items = Array.isArray(payload.items) ? payload.items : [];
+        setLiveActiveRequests(items.map((r) => ({
+          ...r,
+          status: r.status_label || r.status || 'Unknown',
+          vehicle_name: r.vehicle_snapshot
+            ? [r.vehicle_snapshot.brand, r.vehicle_snapshot.model, r.vehicle_snapshot.year].filter(Boolean).join(' ') || r.vehicle_snapshot.vehicle_type
+            : 'Historical Vehicle',
+          mechanic: r.mechanic_snapshot || null,
+        })));
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+        setLiveActiveRequests([]);
+        setLiveRequestError(err?.response?.data?.message || 'Unable to load active mechanic requests.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLiveLoadingRequests(false);
+      });
+
+    return () => controller.abort();
+  }, [isDemonstrationMode, initialMechanicId]);
+
+  useEffect(() => {
+    if (isDemonstrationMode && initialMechanicId && DEMO_MECHANICS.some((m) => m.id === initialMechanicId)) {
       setSelectedMechanicId(initialMechanicId);
     }
-  }, [initialMechanicId]);
+  }, [isDemonstrationMode, initialMechanicId]);
 
   useEffect(() => {
     return () => {
@@ -125,8 +180,13 @@ export default function EmergencyAssistancePage() {
     };
   }, []);
 
-  const currentActiveRequest = activeRequests[0] || null;
-  const selectedMechanic = DEMO_MECHANICS.find((m) => m.id === selectedMechanicId) || null;
+  const effectiveActiveRequests = isDemonstrationMode ? activeRequests : liveActiveRequests;
+  const currentActiveRequest =
+    (initialRequestId ? effectiveActiveRequests.find((r) => r.id === initialRequestId) : null) ||
+    effectiveActiveRequests[0] ||
+    null;
+  const availableMechanics = isDemonstrationMode ? DEMO_MECHANICS : liveMechanics;
+  const selectedMechanic = availableMechanics.find((m) => m.id === selectedMechanicId) || null;
 
   const activeVehicle = useMemo(() => {
     if (vehicleMode === 'manual') return manualVehicle;
@@ -134,13 +194,13 @@ export default function EmergencyAssistancePage() {
   }, [vehicleMode, manualVehicle, vehicles, selectedVehicleId]);
 
   const suitableMechanics = useMemo(() => {
-    return DEMO_MECHANICS.filter((m) => {
-      if (activeVehicle && !(m.supported_vehicle_types || []).includes(activeVehicle.vehicle_type)) {
+    return availableMechanics.filter((m) => {
+      if (activeVehicle && (m.supported_vehicle_types || []).length > 0 && !(m.supported_vehicle_types || []).includes(activeVehicle.vehicle_type)) {
         return false;
       }
       return true;
     });
-  }, [activeVehicle]);
+  }, [availableMechanics, activeVehicle]);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -227,6 +287,11 @@ export default function EmergencyAssistancePage() {
   };
 
   const handleConfirmDemoRequest = () => {
+    if (!isDemonstrationMode) {
+      setShowReview(false);
+      showToast('Live emergency mechanic request submission and dispatch will be integrated in Phase 17.');
+      return;
+    }
     const vehicleLabel = activeVehicle
       ? `${activeVehicle.nickname ? `${activeVehicle.nickname} (` : ''}${activeVehicle.brand} ${activeVehicle.model} ${activeVehicle.year}${activeVehicle.nickname ? ')' : ''}`
       : 'Manual Vehicle';
@@ -274,6 +339,11 @@ export default function EmergencyAssistancePage() {
   };
 
   const handleConfirmCancel = () => {
+    if (!isDemonstrationMode) {
+      setCancelModal({ isOpen: false, reason: '' });
+      showToast('Live emergency request cancellation will be integrated in Phase 17.');
+      return;
+    }
     if (!currentActiveRequest) return;
     cancelEmergencyRequest(currentActiveRequest.id, cancelModal.reason.trim());
     setCancelModal({ isOpen: false, reason: '' });
@@ -723,11 +793,19 @@ export default function EmergencyAssistancePage() {
 
       {/* ── TAB 2: ACTIVE REQUEST ──────────────────────────────────────── */}
       {activeTab === 'active' && (
-        !currentActiveRequest ? (
+        !isDemonstrationMode && liveLoadingRequests ? (
+          <div className="vo-empty-state">Loading active mechanic requests from Firestore...</div>
+        ) : !isDemonstrationMode && liveRequestError ? (
+          <div className="vo-empty-state" role="alert">
+            <p style={{ margin: '0 0 12px', color: '#b91c1c' }}>{liveRequestError}</p>
+          </div>
+        ) : !currentActiveRequest ? (
           <div className="vo-empty-state">
             <h3 style={{ margin: '0 0 8px', color: '#0f172a' }}>No Active Emergency Request</h3>
             <p style={{ margin: '0 0 16px', fontSize: '0.88rem' }}>
-              You do not have an active roadside assistance request in this session.
+              {isDemonstrationMode
+                ? 'You do not have an active roadside assistance request in this session.'
+                : 'You do not have any active emergency mechanic requests in Firestore.'}
             </p>
             <button type="button" className="vo-btn vo-btn--primary" onClick={() => setActiveTab('new')}>
               Start New Request
@@ -735,13 +813,22 @@ export default function EmergencyAssistancePage() {
           </div>
         ) : (
           <section className="vo-card">
+            {effectiveActiveRequests.length > 1 && (
+              <div className="vo-demo-banner" role="note" style={{ margin: '12px 16px 0' }}>
+                <span>
+                  <strong>Multiple Active Requests ({effectiveActiveRequests.length}):</strong> Displaying{' '}
+                  {currentActiveRequest.reference_no || currentActiveRequest.id}. Inspect all active
+                  requests in My Activities &rarr; Mechanic Requests.
+                </span>
+              </div>
+            )}
             <div className="vo-card-head">
               <div>
                 <h3 className="vo-card-title">
-                  Active Request — {currentActiveRequest.reference_no}
+                  Active Request — {currentActiveRequest.reference_no || currentActiveRequest.id}
                 </h3>
                 <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                  Created: {currentActiveRequest.created_at} (Demonstration Record)
+                  Created: {currentActiveRequest.created_at} {isDemonstrationMode ? '(Demonstration Record)' : ''}
                 </span>
               </div>
               <span className="vo-badge vo-badge--amber">{currentActiveRequest.status}</span>

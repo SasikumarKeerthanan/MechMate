@@ -92,8 +92,23 @@ class FirebaseVehicleOwnerVehicleServiceTest extends TestCase
         $transaction->method('snapshot')->with($userRef)->willReturn($userSnap);
         $transaction->expects($this->exactly(2))->method('set');
 
+        $emptyQuerySnap = $this->createMock(QuerySnapshot::class);
+        $emptyQuerySnap->method('getIterator')->willReturn(new \ArrayIterator([]));
+        $emptyQuery = $this->createMock(Query::class);
+        $emptyQuery->method('where')->willReturnSelf();
+        $emptyQuery->method('limit')->willReturnSelf();
+        $emptyQuery->method('documents')->willReturn($emptyQuerySnap);
+        $emptyCol = $this->createMock(CollectionReference::class);
+        $emptyCol->method('where')->willReturn($emptyQuery);
+
         $client = $this->createMock(FirestoreClient::class);
-        $client->method('collection')->willReturnCallback(fn (string $name) => $name === 'users' ? $usersCol : $vehiclesCol);
+        $client->method('collection')->willReturnCallback(function (string $name) use ($usersCol, $vehiclesCol, $emptyCol) {
+            return match ($name) {
+                'users'    => $usersCol,
+                'vehicles' => $vehiclesCol,
+                default    => $emptyCol,
+            };
+        });
         $client->method('runTransaction')->willReturnCallback(fn (callable $cb) => $cb($transaction));
 
         $firestore = $this->createMock(Firestore::class);
@@ -148,8 +163,23 @@ class FirebaseVehicleOwnerVehicleServiceTest extends TestCase
         $transaction->expects($this->exactly(2))->method('set'); // promote veh_2 + update user default_vehicle_id
         $transaction->expects($this->once())->method('delete')->with($ref1);
 
+        $emptyQuerySnap = $this->createMock(QuerySnapshot::class);
+        $emptyQuerySnap->method('getIterator')->willReturn(new \ArrayIterator([]));
+        $emptyQuery = $this->createMock(Query::class);
+        $emptyQuery->method('where')->willReturnSelf();
+        $emptyQuery->method('limit')->willReturnSelf();
+        $emptyQuery->method('documents')->willReturn($emptyQuerySnap);
+        $emptyCol = $this->createMock(CollectionReference::class);
+        $emptyCol->method('where')->willReturn($emptyQuery);
+
         $client = $this->createMock(FirestoreClient::class);
-        $client->method('collection')->willReturnCallback(fn (string $name) => $name === 'users' ? $usersCol : $vehiclesCol);
+        $client->method('collection')->willReturnCallback(function (string $name) use ($usersCol, $vehiclesCol, $emptyCol) {
+            return match ($name) {
+                'users'    => $usersCol,
+                'vehicles' => $vehiclesCol,
+                default    => $emptyCol,
+            };
+        });
         $client->method('runTransaction')->willReturnCallback(fn (callable $cb) => $cb($transaction));
 
         $firestore = $this->createMock(Firestore::class);
@@ -160,6 +190,80 @@ class FirebaseVehicleOwnerVehicleServiceTest extends TestCase
 
         $this->assertTrue($result['deleted']);
         $this->assertSame('veh_2', $result['replacement_default_id']);
+    }
+
+    public function test_delete_vehicle_with_historical_activity_archives_instead_of_deleting(): void
+    {
+        $doc1 = $this->createMock(DocumentSnapshot::class);
+        $doc1->method('exists')->willReturn(true);
+        $doc1->method('id')->willReturn('veh_1');
+        $doc1->method('data')->willReturn(['id' => 'veh_1', 'owner_uid' => 'uid-vo-1042', 'is_default' => false]);
+
+        $diagDoc = $this->createMock(DocumentSnapshot::class);
+        $diagDoc->method('exists')->willReturn(true);
+        $diagDoc->method('id')->willReturn('diag-1');
+        $diagDoc->method('data')->willReturn(['id' => 'diag-1', 'owner_uid' => 'uid-vo-1042', 'vehicle_id' => 'veh_1']);
+
+        $vehSnap = $this->createMock(QuerySnapshot::class);
+        $vehSnap->method('getIterator')->willReturn(new \ArrayIterator([$doc1]));
+        $vehQuery = $this->createMock(Query::class);
+        $vehQuery->method('limit')->willReturnSelf();
+        $vehQuery->method('documents')->willReturn($vehSnap);
+
+        $diagSnap = $this->createMock(QuerySnapshot::class);
+        $diagSnap->method('getIterator')->willReturn(new \ArrayIterator([$diagDoc]));
+        $diagQuery = $this->createMock(Query::class);
+        $diagQuery->method('where')->willReturnSelf();
+        $diagQuery->method('limit')->willReturnSelf();
+        $diagQuery->method('documents')->willReturn($diagSnap);
+
+        $emptySnap = $this->createMock(QuerySnapshot::class);
+        $emptySnap->method('getIterator')->willReturn(new \ArrayIterator([]));
+        $emptyQuery = $this->createMock(Query::class);
+        $emptyQuery->method('where')->willReturnSelf();
+        $emptyQuery->method('limit')->willReturnSelf();
+        $emptyQuery->method('documents')->willReturn($emptySnap);
+
+        $ref1 = $this->createMock(DocumentReference::class);
+        $userRef = $this->createMock(DocumentReference::class);
+
+        $vehiclesCol = $this->createMock(CollectionReference::class);
+        $vehiclesCol->method('where')->willReturn($vehQuery);
+        $vehiclesCol->method('document')->with('veh_1')->willReturn($ref1);
+
+        $usersCol = $this->createMock(CollectionReference::class);
+        $usersCol->method('document')->with('1042')->willReturn($userRef);
+
+        $diagCol = $this->createMock(CollectionReference::class);
+        $diagCol->method('where')->willReturn($diagQuery);
+
+        $emptyCol = $this->createMock(CollectionReference::class);
+        $emptyCol->method('where')->willReturn($emptyQuery);
+
+        $transaction = $this->createMock(Transaction::class);
+        $transaction->method('snapshot')->willReturn($doc1);
+        $transaction->expects($this->once())->method('set')->with($ref1, $this->arrayHasKey('is_archived'), ['merge' => true]);
+        $transaction->expects($this->never())->method('delete');
+
+        $client = $this->createMock(FirestoreClient::class);
+        $client->method('collection')->willReturnCallback(function (string $name) use ($usersCol, $vehiclesCol, $diagCol, $emptyCol) {
+            return match ($name) {
+                'users'          => $usersCol,
+                'vehicles'       => $vehiclesCol,
+                'diagnosis_logs' => $diagCol,
+                default          => $emptyCol,
+            };
+        });
+        $client->method('runTransaction')->willReturnCallback(fn (callable $cb) => $cb($transaction));
+
+        $firestore = $this->createMock(Firestore::class);
+        $firestore->method('database')->willReturn($client);
+
+        $service = new FirebaseVehicleOwnerVehicleService($firestore);
+        $result = $service->deleteVehicle($this->ownerContext(), 'veh_1');
+
+        $this->assertFalse($result['deleted']);
+        $this->assertTrue($result['archived']);
     }
 
     public function test_vehicle_combination_validation(): void

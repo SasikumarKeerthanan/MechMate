@@ -41,3 +41,11 @@
 - **Transactional Operations (`$db->runTransaction(...)`)**:
   - Setting `is_default: true` on a vehicle (clear previous default + set target).
   - Creating a review after verifying completed activity ownership and zero existing `(owner_uid, activity_type, activity_id)` matches.
+- **Stage 06.5 Provider Discovery Read Mapping**:
+  - `providers` (`status` in `['approved', 'active']`, `approval_status === 'approved'`, `email_verified === true`, normalized `type` in `['garage', 'mechanic', 'shop']` via `ProviderEligibility`).
+  - `service_centres` & `shops`: public profile merge (`business_name`, `city`, `district`, `address`, `phone`, `description`, `working_hours`, sanitized `logo_url`/`cover_url`).
+  - `services_catalog` (`garage_id` == provider ID), `supported_vehicles` (`types[]` keyed by provider ID), `categories_services` (`active !== false`), and `reviews` (`provider_id` == provider ID, `status === 'published'`, `flagged !== true`).
+- **Stage 06.6 Diagnosis & Activity History Mapping**:
+  - `diagnosis_logs`: existing admin-seeded analytics/reference logs lack `owner_uid` and are excluded via `where('owner_uid', '=', $uid)` + `VehicleOwnerAuth::assertOwnership()`. Customer diagnosis records (`record_type: 'customer_diagnosis'`) will be written in Phase 14.
+  - `service_bookings` & `mechanic_requests` (proposed collections, unpopulated until Phase 17): owner-scoped via `owner_uid` + `owner_id`, preserving `vehicle_snapshot`, `provider_snapshot` / `mechanic_snapshot`, `service_snapshot`, canonical status fields, and composite `(owner_uid, activity_type, activity_id)` review eligibility checks.
+  - **VO-64 Historical Vehicle Removal Policy**: `FirebaseVehicleOwnerVehicleService::deleteVehicle` inspects owner-scoped `diagnosis_logs`, `service_bookings`, and `mechanic_requests`; returns `409` if active requests/bookings exist, sets `is_archived: true` (and promotes replacement default) if historical dependencies exist, and hard-deletes only when no activity dependencies exist.

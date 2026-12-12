@@ -179,6 +179,9 @@ class FirebaseVehicleOwnerVehicleService implements VehicleOwnerVehicleServiceIn
             }
             $data = $doc->data() ?? [];
             VehicleOwnerAuth::assertOwnership($data, $ownerContext);
+            if (!empty($data['is_archived'])) {
+                continue;
+            }
             $vehicles[$doc->id()] = $data;
         }
 
@@ -407,6 +410,54 @@ class FirebaseVehicleOwnerVehicleService implements VehicleOwnerVehicleServiceIn
         }
     }
 
+    /**
+     * VO-64: Inspect owner-scoped diagnosis, booking, and mechanic request dependencies
+     * before allowing permanent vehicle removal.
+     *
+     * @return array{has_active: bool, has_historical: bool}
+     */
+    private function inspectVehicleActivityDependencies(FirestoreClient $db, array $ownerContext, string $vehicleId): array
+    {
+        $uid = $ownerContext['firebase_uid'];
+        $hasActive = false;
+        $hasHistorical = false;
+
+        $activeBookingStatuses = ['pending', 'confirmed', 'in_progress', 'rescheduling_requested'];
+        $activeRequestStatuses = ['pending', 'accepted', 'en_route', 'arrived', 'in_progress', 'submitted', 'mechanic_assigned'];
+
+        $collections = [
+            'diagnosis_logs'    => [],
+            'service_bookings'  => $activeBookingStatuses,
+            'mechanic_requests' => $activeRequestStatuses,
+        ];
+
+        foreach ($collections as $collectionName => $activeStatuses) {
+            $docs = $db->collection($collectionName)
+                ->where('owner_uid', '=', $uid)
+                ->where('vehicle_id', '=', $vehicleId)
+                ->limit(10)
+                ->documents();
+
+            foreach ($docs as $doc) {
+                if (!$doc->exists()) {
+                    continue;
+                }
+                $data = $doc->data() ?? [];
+                VehicleOwnerAuth::assertOwnership($data, $ownerContext);
+                $hasHistorical = true;
+                $status = strtolower(str_replace(' ', '_', trim((string) ($data['status'] ?? ''))));
+                if (!empty($activeStatuses) && in_array($status, $activeStatuses, true)) {
+                    $hasActive = true;
+                }
+            }
+        }
+
+        return [
+            'has_active'     => $hasActive,
+            'has_historical' => $hasHistorical,
+        ];
+    }
+
     public function deleteVehicle(array $ownerContext, string $vehicleId): array
     {
         $db = $this->ensureDb();
@@ -415,6 +466,12 @@ class FirebaseVehicleOwnerVehicleService implements VehicleOwnerVehicleServiceIn
         $now = now()->toIso8601String();
 
         try {
+            $deps = $this->inspectVehicleActivityDependencies($db, $ownerContext, $vehicleId);
+            if ($deps['has_active']) {
+                throw new HttpException(409, 'Cannot remove a vehicle that has active service bookings or mechanic assistance requests.');
+            }
+
+            $shouldArchive = $deps['has_historical'];
             $existingMap = $this->queryOwnerVehicles($db, $ownerContext);
             $otherRefs = [];
             foreach ($existingMap as $eid => $edata) {
@@ -428,6 +485,7 @@ class FirebaseVehicleOwnerVehicleService implements VehicleOwnerVehicleServiceIn
                 $vehicleRef,
                 $otherRefs,
                 $ownerContext,
+                $shouldArchive,
                 $now
             ) {
                 $snap = $transaction->snapshot($vehicleRef);
@@ -439,7 +497,9 @@ class FirebaseVehicleOwnerVehicleService implements VehicleOwnerVehicleServiceIn
                 VehicleOwnerAuth::assertOwnership($current, $ownerContext);
 
                 $image = is_array($current['image'] ?? null) ? $current['image'] : null;
-                $supersededPath = is_string($image['storage_path'] ?? null) ? $image['storage_path'] : null;
+                $supersededPath = (!$shouldArchive && is_string($image['storage_path'] ?? null))
+                    ? $image['storage_path']
+                    : null;
                 $wasDefault = !empty($current['is_default']);
 
                 $replacementDefaultId = null;
@@ -447,6 +507,10 @@ class FirebaseVehicleOwnerVehicleService implements VehicleOwnerVehicleServiceIn
                     foreach ($otherRefs as $oid => $oref) {
                         $osnap = $transaction->snapshot($oref);
                         if ($osnap->exists()) {
+                            $odata = $osnap->data() ?? [];
+                            if (!empty($odata['is_archived'])) {
+                                continue;
+                            }
                             $replacementDefaultId = (string) $oid;
                             $transaction->set($oref, [
                                 'is_default' => true,
@@ -462,10 +526,20 @@ class FirebaseVehicleOwnerVehicleService implements VehicleOwnerVehicleServiceIn
                     ], ['merge' => true]);
                 }
 
-                $transaction->delete($vehicleRef);
+                if ($shouldArchive) {
+                    $transaction->set($vehicleRef, [
+                        'is_archived' => true,
+                        'is_default'  => false,
+                        'archived_at' => $now,
+                        'updated_at'  => $now,
+                    ], ['merge' => true]);
+                } else {
+                    $transaction->delete($vehicleRef);
+                }
 
                 return [
-                    'deleted'                 => true,
+                    'deleted'                 => !$shouldArchive,
+                    'archived'                => $shouldArchive,
                     'replacement_default_id'  => $replacementDefaultId,
                     'superseded_storage_path' => $supersededPath,
                 ];

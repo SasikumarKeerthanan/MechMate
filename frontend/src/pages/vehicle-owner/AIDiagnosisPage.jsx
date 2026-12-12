@@ -1,10 +1,34 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
+import { vehicleOwnerApi } from '../../api/services';
 import VehicleSelector from '../../components/vehicle-owner/VehicleSelector';
 import DiagnosisResultView from '../../components/vehicle-owner/DiagnosisResultView';
 import { isWithinDateRange } from '../../utils/vehicleOwnerValidation';
 import './VehicleOwnerPages.css';
+
+function normalizeLiveDiagnosis(item) {
+  const snap = item?.vehicle_snapshot;
+  const vehicleName = snap
+    ? [snap.nickname, [snap.brand, snap.model, snap.year].filter(Boolean).join(' ')].filter(Boolean).join(' — ') || snap.vehicle_type || 'Vehicle'
+    : 'Manual / Historical Vehicle';
+  const createdDate = item?.created_at ? String(item.created_at).slice(0, 10) : 'Date not recorded';
+
+  return {
+    ...item,
+    reference_no: item.id,
+    date: createdDate,
+    vehicle_name: vehicleName,
+    symptoms: item.symptom_description || 'No symptom description recorded',
+    summary: item.diagnosis_summary || (item.processing_status === 'completed' ? 'No summary recorded' : `Status: ${item.processing_status || 'incomplete'}`),
+    severity: item.severity || 'Unknown',
+    status: item.processing_status || 'incomplete',
+    possible_causes: Array.isArray(item.possible_causes) ? item.possible_causes : [],
+    recommended_actions: Array.isArray(item.recommended_actions) ? item.recommended_actions : [],
+    recommended_parts: Array.isArray(item.recommended_parts) ? item.recommended_parts : [],
+    recommended_services: Array.isArray(item.recommended_services) ? item.recommended_services : [],
+  };
+}
 
 const PROBLEM_CONDITIONS = [
   'During engine startup',
@@ -25,10 +49,11 @@ const MAX_SYMPTOM_LEN = 1000;
 const MIN_SYMPTOM_LEN = 10;
 
 export default function AIDiagnosisPage() {
-  const { vehicles, defaultVehicle, diagnosisRecords } = useVehicleOwner();
+  const { vehicles, defaultVehicle, diagnosisRecords, isDemonstrationMode } = useVehicleOwner();
   const [searchParams] = useSearchParams();
   const initialVehicleIdParam = searchParams.get('vehicleId');
   const initialTabParam = searchParams.get('tab');
+  const initialDiagnosisIdParam = searchParams.get('diagnosisId');
 
   const [activeTab, setActiveTab] = useState(
     initialTabParam === 'history' ? 'history' : 'new'
@@ -87,6 +112,15 @@ export default function AIDiagnosisPage() {
   const [historyDateTo, setHistoryDateTo] = useState('');
   const [historySort, setHistorySort] = useState('newest');
   const [modalHistoryResult, setModalHistoryResult] = useState(null);
+
+  // Live diagnosis history state (!isDemonstrationMode)
+  const [liveDiagnoses, setLiveDiagnoses] = useState([]);
+  const [liveNextCursor, setLiveNextCursor] = useState(null);
+  const [liveCoverageNote, setLiveCoverageNote] = useState('');
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveLoadingMore, setLiveLoadingMore] = useState(false);
+  const [liveError, setLiveError] = useState('');
+  const [liveRetryTick, setLiveRetryTick] = useState(0);
 
   const historyDateError =
     historyDateFrom && historyDateTo && historyDateFrom > historyDateTo
@@ -268,6 +302,96 @@ export default function AIDiagnosisPage() {
     });
   }, [diagnosisRecords, historySearch, historyVehicleFilter, historySeverityFilter, historyDateFrom, historyDateTo, historyDateError, historySort]);
 
+  const buildLiveDiagnosisParams = useCallback(
+    (cursor = null) => {
+      const params = { sort: historySort, limit: 20 };
+      if (cursor) params.cursor = cursor;
+      if (historySearch.trim()) params.q = historySearch.trim();
+      if (historyVehicleFilter !== 'all') params.vehicle_id = historyVehicleFilter;
+      if (historySeverityFilter !== 'all') params.severity = historySeverityFilter;
+      if (!historyDateError) {
+        if (historyDateFrom) params.from_date = historyDateFrom;
+        if (historyDateTo) params.to_date = historyDateTo;
+      }
+      return params;
+    },
+    [historySearch, historyVehicleFilter, historySeverityFilter, historyDateFrom, historyDateTo, historyDateError, historySort]
+  );
+
+  useEffect(() => {
+    if (isDemonstrationMode || historyDateError) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLiveLoading(true);
+      setLiveError('');
+      vehicleOwnerApi
+        .getDiagnoses(buildLiveDiagnosisParams(null), { signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          const payload = res.data?.data || res.data || {};
+          const items = Array.isArray(payload.items) ? payload.items.map(normalizeLiveDiagnosis) : [];
+          setLiveDiagnoses(items);
+          setLiveNextCursor(payload.next_cursor || null);
+          setLiveCoverageNote(payload.search_coverage_note || '');
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+            return;
+          }
+          setLiveDiagnoses([]);
+          setLiveError(err?.response?.data?.message || 'Unable to load diagnosis history.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLiveLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isDemonstrationMode, historyDateError, buildLiveDiagnosisParams, liveRetryTick]);
+
+  useEffect(() => {
+    if (isDemonstrationMode || !initialDiagnosisIdParam) return;
+    const controller = new AbortController();
+    vehicleOwnerApi
+      .getDiagnosis(initialDiagnosisIdParam, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const diag = res.data?.data?.diagnosis || res.data?.diagnosis;
+        if (diag) {
+          setActiveResult(normalizeLiveDiagnosis(diag));
+          setActiveTab('results');
+        }
+      })
+      .catch(() => {
+        // Ignore missing/unauthorized diagnosis deep-links safely
+      });
+    return () => controller.abort();
+  }, [isDemonstrationMode, initialDiagnosisIdParam]);
+
+  const handleLoadMoreDiagnoses = () => {
+    if (isDemonstrationMode || !liveNextCursor || liveLoadingMore) return;
+    setLiveLoadingMore(true);
+    vehicleOwnerApi
+      .getDiagnoses(buildLiveDiagnosisParams(liveNextCursor))
+      .then((res) => {
+        const payload = res.data?.data || res.data || {};
+        const more = Array.isArray(payload.items) ? payload.items.map(normalizeLiveDiagnosis) : [];
+        setLiveDiagnoses((prev) => [...prev, ...more]);
+        setLiveNextCursor(payload.next_cursor || null);
+      })
+      .catch((err) => {
+        setLiveError(err?.response?.data?.message || 'Unable to load more diagnosis records.');
+      })
+      .finally(() => {
+        setLiveLoadingMore(false);
+      });
+  };
+
+  const displayedHistory = isDemonstrationMode ? filteredHistory : liveDiagnoses;
+
   return (
     <div className="vo-page">
       <div className="vo-demo-banner" role="note">
@@ -315,7 +439,7 @@ export default function AIDiagnosisPage() {
           className={`vo-tab-btn ${activeTab === 'history' ? 'vo-tab-btn--active' : ''}`}
           onClick={() => setActiveTab('history')}
         >
-          Diagnosis History ({diagnosisRecords.length})
+          Diagnosis History ({isDemonstrationMode ? diagnosisRecords.length : liveDiagnoses.length})
         </button>
       </div>
 
@@ -717,37 +841,71 @@ export default function AIDiagnosisPage() {
             )}
           </div>
           {historyDateError && <span className="vo-error-text">{historyDateError}</span>}
+          {!isDemonstrationMode && liveCoverageNote && (
+            <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{liveCoverageNote}</div>
+          )}
 
-          {diagnosisRecords.length === 0 ? (
-            <div className="vo-empty-state">No diagnosis history records yet.</div>
-          ) : filteredHistory.length === 0 ? (
-            <div className="vo-empty-state">No diagnosis records match your current filters.</div>
-          ) : (
-            <div className="vo-list">
-              {filteredHistory.map((rec) => (
-                <div key={rec.id} className="vo-list-item">
-                  <div style={{ flex: '1 1 320px' }}>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '4px' }}>
-                      <span className="vo-badge vo-badge--slate">{rec.reference_no || rec.id}</span>
-                      <span className="vo-badge vo-badge--blue">{rec.status}</span>
-                      <span className="vo-list-sub">{rec.date}</span>
-                    </div>
-                    <div className="vo-list-title">{rec.vehicle_name}</div>
-                    <div className="vo-list-sub">{rec.symptoms}</div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                    <span className="vo-badge vo-badge--amber">{rec.severity}</span>
-                    <button
-                      type="button"
-                      className="vo-btn vo-btn--primary vo-btn--sm"
-                      onClick={() => setModalHistoryResult(rec)}
-                    >
-                      View Details
-                    </button>
-                  </div>
-                </div>
-              ))}
+          {!isDemonstrationMode && liveError && (
+            <div className="vo-empty-state" role="alert">
+              <p style={{ margin: '0 0 12px', color: '#b91c1c' }}>{liveError}</p>
+              <button
+                type="button"
+                className="vo-btn vo-btn--secondary vo-btn--sm"
+                onClick={() => setLiveRetryTick((t) => t + 1)}
+              >
+                Retry
+              </button>
             </div>
+          )}
+
+          {!isDemonstrationMode && liveLoading ? (
+            <div className="vo-empty-state">Loading diagnosis history from Firestore...</div>
+          ) : displayedHistory.length === 0 ? (
+            <div className="vo-empty-state">
+              {isDemonstrationMode && diagnosisRecords.length > 0
+                ? 'No diagnosis records match your current filters.'
+                : 'No diagnosis history records yet.'}
+            </div>
+          ) : (
+            <>
+              <div className="vo-list">
+                {displayedHistory.map((rec) => (
+                  <div key={rec.id} className="vo-list-item">
+                    <div style={{ flex: '1 1 320px' }}>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '4px' }}>
+                        <span className="vo-badge vo-badge--slate">{rec.reference_no || rec.id}</span>
+                        <span className="vo-badge vo-badge--blue">{rec.status}</span>
+                        <span className="vo-list-sub">{rec.date}</span>
+                      </div>
+                      <div className="vo-list-title">{rec.vehicle_name}</div>
+                      <div className="vo-list-sub">{rec.symptoms}</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                      <span className="vo-badge vo-badge--amber">{rec.severity}</span>
+                      <button
+                        type="button"
+                        className="vo-btn vo-btn--primary vo-btn--sm"
+                        onClick={() => setModalHistoryResult(rec)}
+                      >
+                        View Details
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {!isDemonstrationMode && liveNextCursor && (
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    className="vo-btn vo-btn--secondary"
+                    disabled={liveLoadingMore}
+                    onClick={handleLoadMoreDiagnoses}
+                  >
+                    {liveLoadingMore ? 'Loading more...' : 'Load More Diagnosis Records'}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

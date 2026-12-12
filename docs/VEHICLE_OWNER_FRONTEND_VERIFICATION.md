@@ -103,6 +103,26 @@
 | VO-74 | Genuine spare part image accessibility | Verified by source inspection | Sanitizes `http(s)://` `image_url` values with category fallback when absent | Phase 06.4 |
 | VO-75 | Firestore query and index requirements | Deferred to a later phase | Single-equality `category` query + bounded sort; composite index deployment pending live console | Phase 06.4 / 09 |
 | VO-76 | Genuine spare part live verification | Pending manual verification | Live browser & Firestore integration testing pending with authorised account | Manual QA |
+| VO-77 | Shared public provider eligibility (`ProviderEligibility`) | Passed automated testing | Extracted `ProviderEligibility` enforcing `status` (`approved`/`active`), `approval_status === 'approved'`, `email_verified === true`, valid type, and safe URL sanitization | Phase 06.5 |
+| VO-78 | Service centre & shop public allowlist | Passed automated testing | `FirebaseVehicleOwnerProviderService` exposes only public allowlist fields from `providers`, `service_centres`, `shops`, and `supported_vehicles` | Phase 06.5 |
+| VO-79 | Mechanic availability & non-fabrication | Passed automated testing | Returns only eligible `mechanics` from Firestore (returns empty list when none are verified/approved; never fabricates mechanics) | Phase 06.5 |
+| VO-80 | Service catalogue & supported vehicles integration | Passed automated testing | Reads `services_catalog` (`garage_id`) and `supported_vehicles` (`types`) for eligible providers | Phase 06.5 |
+| VO-81 | Published reviews moderation filter | Passed automated testing | Excludes `pending`, `hidden`, and `flagged` reviews; unreviewed providers return `average_rating: null`, `review_count: 0` | Phase 06.5 |
+| VO-82 | Provider search bounds & cursor pagination | Passed automated testing | Bounded Firestore scan (`limit(150)`) with cursor pagination (`limit` 1–50) and `search_coverage_note` | Phase 06.5 |
+| VO-83 | `FindServiceProvidersPage` live API wiring | Verified by build & unit test | Uses `vehicleOwnerApi.getProviders` with `250ms` debounce, `AbortController`, pagination, rating filter, and retry states when `!isDemonstrationMode` | Phase 06.5 |
+| VO-84 | `ProviderDetailsModal` live detail loading | Verified by build | Fetches `getProvider(id)` in live mode to display `services_catalog`, `supported_vehicle_types`, and published `reviews` | Phase 06.5 |
+| VO-85 | Honest Map View & Service Booking pending notices | Verified by source inspection | Displays Phase 16 (Google Maps) and Phase 17 (Service Booking) pending notices in live mode without fake bookings | Phase 06.5 |
+| VO-86 | Provider discovery live browser & Firestore verification | Pending manual verification | Live browser and shared Firestore integration testing pending with authorised account | Manual QA |
+| VO-87 | Diagnosis record type & ownership compatibility | Passed automated testing | `diagnosis_logs` queries enforce `owner_uid` + `VehicleOwnerAuth::assertOwnership()` and exclude internal/admin logs | Phase 06.6 / 14 |
+| VO-88 | Diagnosis history data completeness | Passed automated testing | `formatDiagnosis()` handles missing optional fields, incomplete/failed statuses, and `null` timestamps without inventing AI outputs | Phase 06.6 / 14 |
+| VO-89 | Service booking record foundations | Passed automated testing | Proposed `service_bookings` contract & read-only `GET /service-bookings` / `/{id}` implemented with empty-list handling | Phase 06.6 / 17 |
+| VO-90 | Mechanic request record foundations | Passed automated testing | Proposed `mechanic_requests` contract & read-only `GET /mechanic-requests` / `/{id}` implemented with empty-list handling | Phase 06.6 / 17 |
+| VO-91 | Historical vehicle and provider snapshots | Passed automated testing | `VO-64` archives vehicles with historical dependencies (`409` on active) and preserves `vehicle_snapshot` / `provider_snapshot` | Phase 06.6 |
+| VO-92 | Historical activity status consistency | Passed automated testing | Canonical status normalizers map legacy/display labels and treat unknown statuses honestly without false completion | Phase 06.6 / 17 |
+| VO-93 | Activity history pagination & index requirements | Passed automated testing | Scope-hashed cursor pagination (`limit` 1–50) with `search_coverage_note`; undeployed composite indexes documented | Phase 06.6 / 09 |
+| VO-94 | Genuine active mechanic request presentation | Verified by build & inspection | `EmergencyAssistancePage` loads live active requests (`group: 'active'`) and warns if multiple active requests exist | Phase 06.6 / 17 |
+| VO-95 | Completed activity review eligibility | Passed automated testing | Exposes composite `(activity_type, activity_id)` `review_eligibility` strictly for `completed` activities with no existing review | Phase 06.6 / 06.7 |
+| VO-96 | Live diagnosis and activity history verification | Pending manual verification | Live browser and shared Firestore integration testing pending with authorised account | Manual QA |
 
 ## 4. Pending Manual Browser Verification Checklist
 

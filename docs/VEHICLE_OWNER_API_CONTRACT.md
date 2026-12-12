@@ -39,15 +39,19 @@ Ownership enforcement via `VehicleOwnerAuth::assertOwnership($record, $ownerCont
 - `POST /api/vehicle-owner/spare-parts/compare` — Server-side comparison of 2–4 unique part IDs with strict equivalence & purchasable-stock lowest-price evaluation.
 - `GET /api/vehicle-owner/spare-part-shops/{id}` — Public shop details allowlist (excludes `license_number`, `tax_id`, and private documents).
 
-### Stage 06.5 – Provider Discovery & Service Catalogue
-- `GET /api/vehicle-owner/providers` — List **approved & active** `service_centres` (and `mechanics` when available), excluding unapproved/suspended/unverified providers.
-- `GET /api/vehicle-owner/providers/{id}` — Public provider details + published review summary.
-- `GET /api/vehicle-owner/providers/{id}/services` — Services from `services_catalog` for approved providers.
+### Stage 06.5 – Provider Discovery & Service Catalogue (Implemented)
+- `GET /api/vehicle-owner/service-categories` — Active service categories from `categories_services`.
+- `GET /api/vehicle-owner/providers/filters` — Provider types (`all`, `garage`, `mechanic`, `shop`), service categories, availability options, and sort options (`name_asc`, `rating_desc`, `review_count_desc`, `experience_desc`, `updated_desc`).
+- `GET /api/vehicle-owner/providers` — Eligible public providers (`status` in `['approved', 'active']`, `approval_status === 'approved'`, `email_verified === true`) with bounded search, filters (`q`, `type`, `district`, `city`, `service_category`, `availability`, `min_rating`, `vehicle_id`, `vehicle_type`), cursor pagination (`limit` 1–50, `cursor`), and `search_coverage_note`. Returns `average_rating: null` and `review_count: 0` when unreviewed (no zero-star fallback).
+- `GET /api/vehicle-owner/providers/{id}` — Full public provider allowlist profile (`services`, `supported_vehicle_types`, published `reviews`, `average_rating`, `review_count`); `404` if missing or ineligible.
+- `GET /api/vehicle-owner/providers/{id}/services` — Services from `services_catalog` for eligible providers.
+- `GET /api/vehicle-owner/providers/{id}/supported-vehicles` — Supported vehicle types from `supported_vehicles` (garages) or `supported_vehicle_types` (mechanics/shops).
+- `GET /api/vehicle-owner/providers/{id}/reviews` — Published, non-flagged `reviews` and computed average rating.
 
-### Stage 06.6 – Diagnosis History & Activity Foundations
-- `GET /api/vehicle-owner/diagnoses` & `GET /api/vehicle-owner/diagnoses/{id}` — Read owner's `diagnosis_logs` (ownership enforced, date-range filterable).
-- `GET /api/vehicle-owner/service-bookings` — Read owner's `service_bookings` (Phase 06.6 foundation; booking workflow in Phase 17).
-- `GET /api/vehicle-owner/mechanic-requests` — Read owner's `emergency_requests` (Phase 06.6 foundation; dispatch/tracking in Phase 17).
+### Stage 06.6 – Diagnosis History & Activity Foundations (Implemented — Read-Only)
+- `GET /api/vehicle-owner/diagnoses` & `GET /api/vehicle-owner/diagnoses/{id}` — Read-only owner-scoped `diagnosis_logs` excluding internal/monitoring logs (`record_type` / missing `owner_uid`), with `q`, `vehicle_id`, `severity`, `processing_status`, inclusive `from_date` / `to_date` UTC bounds, `sort`, and owner/filter-scoped `cursor` pagination.
+- `GET /api/vehicle-owner/service-bookings` & `GET /api/vehicle-owner/service-bookings/{id}` — Read-only owner-scoped `service_bookings` (proposed collection; populated in Phase 17) with canonical statuses (`pending`, `confirmed`, `in_progress`, `completed`, `cancelled`, `rejected`, `reschedule_pending`), historical snapshots (`vehicle_snapshot`, `provider_snapshot`, `service_snapshot`), and `review_eligibility` foundation.
+- `GET /api/vehicle-owner/mechanic-requests` & `GET /api/vehicle-owner/mechanic-requests/{id}` — Read-only owner-scoped `mechanic_requests` (proposed collection; populated in Phase 17) with canonical statuses (`pending`, `accepted`, `en_route`, `arrived`, `in_progress`, `completed`, `cancelled`, `rejected`, `unknown`), `is_active` / `is_terminal` / `is_cancellable`, and `review_eligibility` foundation.
 
 ### Stage 06.7 – Reviews, Inquiries & Support Ticket Foundations
 - `GET /api/vehicle-owner/reviews`, `POST /api/vehicle-owner/reviews`, `PATCH /api/vehicle-owner/reviews/{id}`, `DELETE /api/vehicle-owner/reviews/{id}` — Owner-scoped reviews with composite `(owner_uid, activity_type, activity_id)` uniqueness check on completed eligible activities.

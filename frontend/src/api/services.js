@@ -173,6 +173,19 @@ export const vehicleOwnerApi = {
   getSparePartFilters: () => api.get('/vehicle-owner/spare-parts/filters'),
   compareSpareParts: (payload) => api.post('/vehicle-owner/spare-parts/compare', payload),
   getSparePartShop: (id) => api.get(`/vehicle-owner/spare-part-shops/${encodeURIComponent(id)}`),
+  getServiceCategories: () => api.get('/vehicle-owner/service-categories'),
+  getProviderFilterOptions: () => api.get('/vehicle-owner/providers/filters'),
+  getProviders: (params = {}, config = {}) => api.get('/vehicle-owner/providers', { params, ...config }),
+  getProvider: (id, params = {}, config = {}) => api.get(`/vehicle-owner/providers/${encodeURIComponent(id)}`, { params, ...config }),
+  getProviderServices: (id, config = {}) => api.get(`/vehicle-owner/providers/${encodeURIComponent(id)}/services`, config),
+  getProviderSupportedVehicles: (id, config = {}) => api.get(`/vehicle-owner/providers/${encodeURIComponent(id)}/supported-vehicles`, config),
+  getProviderReviews: (id, config = {}) => api.get(`/vehicle-owner/providers/${encodeURIComponent(id)}/reviews`, config),
+  getDiagnoses: (params = {}, config = {}) => api.get('/vehicle-owner/diagnoses', { params, ...config }),
+  getDiagnosis: (id, config = {}) => api.get(`/vehicle-owner/diagnoses/${encodeURIComponent(id)}`, config),
+  getServiceBookings: (params = {}, config = {}) => api.get('/vehicle-owner/service-bookings', { params, ...config }),
+  getServiceBooking: (id, config = {}) => api.get(`/vehicle-owner/service-bookings/${encodeURIComponent(id)}`, config),
+  getMechanicRequests: (params = {}, config = {}) => api.get('/vehicle-owner/mechanic-requests', { params, ...config }),
+  getMechanicRequest: (id, config = {}) => api.get(`/vehicle-owner/mechanic-requests/${encodeURIComponent(id)}`, config),
 };
 
 

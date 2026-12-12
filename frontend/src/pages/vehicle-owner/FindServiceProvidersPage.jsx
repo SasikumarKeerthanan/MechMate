@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
+import { vehicleOwnerApi } from '../../api/services';
 import {
   VEHICLE_TYPES,
   SERVICE_CATEGORIES,
@@ -15,7 +16,7 @@ import ServiceBookingModal from '../../components/vehicle-owner/ServiceBookingMo
 import './VehicleOwnerPages.css';
 
 export default function FindServiceProvidersPage() {
-  const { vehicles, defaultVehicle } = useVehicleOwner();
+  const { vehicles, defaultVehicle, isDemonstrationMode } = useVehicleOwner();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -54,6 +55,7 @@ export default function FindServiceProvidersPage() {
   const [centreCatFilter, setCentreCatFilter] = useState(initialCategory);
   const [centreDistrictFilter, setCentreDistrictFilter] = useState('all');
   const [centreAvailFilter, setCentreAvailFilter] = useState('all');
+  const [centreMinRating, setCentreMinRating] = useState('all');
 
   // Mechanics Filters
   const [mechSearch, setMechSearch] = useState('');
@@ -61,6 +63,7 @@ export default function FindServiceProvidersPage() {
   const [mechAvailFilter, setMechAvailFilter] = useState('all');
   const [mechSkillFilter, setMechSkillFilter] = useState('all');
   const [mechMinExp, setMechMinExp] = useState('');
+  const [mechMinRating, setMechMinRating] = useState('all');
   const [mechSort, setMechSort] = useState('experience_desc');
 
   // Map View State
@@ -70,13 +73,24 @@ export default function FindServiceProvidersPage() {
   const [selectedMapProviderId, setSelectedMapProviderId] = useState(initialProviderId || '');
   const [geoState, setGeoState] = useState({ status: 'idle', coords: null, message: '' });
 
+  // Live API State (when !isDemonstrationMode)
+  const [liveServiceCategories, setLiveServiceCategories] = useState([]);
+  const [liveProviders, setLiveProviders] = useState([]);
+  const [liveNextCursor, setLiveNextCursor] = useState(null);
+  const [liveTotalMatching, setLiveTotalMatching] = useState(0);
+  const [liveCoverageNote, setLiveCoverageNote] = useState('');
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveLoadingMore, setLiveLoadingMore] = useState(false);
+  const [liveError, setLiveError] = useState('');
+  const [liveRetryTick, setLiveRetryTick] = useState(0);
+
   // Modals
   const [detailsProvider, setDetailsProvider] = useState(null);
   const [bookingState, setBookingState] = useState({ isOpen: false, centre: null, service: null });
 
   const allProviders = useMemo(
-    () => [...DEMO_SERVICE_CENTRES, ...DEMO_MECHANICS, ...DEMO_SHOPS],
-    []
+    () => (isDemonstrationMode ? [...DEMO_SERVICE_CENTRES, ...DEMO_MECHANICS, ...DEMO_SHOPS] : liveProviders),
+    [isDemonstrationMode, liveProviders]
   );
 
   useEffect(() => {
@@ -97,9 +111,136 @@ export default function FindServiceProvidersPage() {
     setTimeout(() => setToast(''), 3600);
   };
 
-  // Filtered Service Centres
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    let cancelled = false;
+    vehicleOwnerApi
+      .getServiceCategories()
+      .then((res) => {
+        if (!cancelled) {
+          const cats = res.data?.data?.categories || res.data?.categories || [];
+          setLiveServiceCategories(Array.isArray(cats) ? cats : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveServiceCategories([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemonstrationMode]);
+
+  const buildLiveParams = useCallback(
+    (cursor = null) => {
+      const params = { limit: 20 };
+      if (cursor) params.cursor = cursor;
+
+      if (activeTab === 'centres') {
+        params.type = 'garage';
+        if (centreSearch.trim()) params.q = centreSearch.trim();
+        if (centreTypeFilter !== 'all') params.vehicle_type = centreTypeFilter;
+        else if (vehicleMode === 'registered' && activeVehicle?.id) params.vehicle_id = activeVehicle.id;
+        else if (vehicleMode === 'manual' && activeVehicle?.vehicle_type) params.vehicle_type = activeVehicle.vehicle_type;
+        if (centreCatFilter !== 'all') params.service_category = centreCatFilter;
+        if (centreDistrictFilter !== 'all') params.district = centreDistrictFilter;
+        if (centreAvailFilter !== 'all') params.availability = centreAvailFilter;
+        if (centreMinRating !== 'all') params.min_rating = centreMinRating;
+        params.sort = 'name_asc';
+      } else if (activeTab === 'mechanics') {
+        params.type = 'mechanic';
+        if (mechSearch.trim()) params.q = mechSearch.trim();
+        if (mechTypeFilter !== 'all') params.vehicle_type = mechTypeFilter;
+        else if (vehicleMode === 'registered' && activeVehicle?.id) params.vehicle_id = activeVehicle.id;
+        else if (vehicleMode === 'manual' && activeVehicle?.vehicle_type) params.vehicle_type = activeVehicle.vehicle_type;
+        if (mechAvailFilter !== 'all') params.availability = mechAvailFilter;
+        if (mechMinRating !== 'all') params.min_rating = mechMinRating;
+        params.sort = mechSort;
+      } else {
+        params.type = mapCategory;
+        if (mapLocationQuery.trim()) params.q = mapLocationQuery.trim();
+      }
+      return params;
+    },
+    [
+      activeTab,
+      centreSearch,
+      centreTypeFilter,
+      centreCatFilter,
+      centreDistrictFilter,
+      centreAvailFilter,
+      centreMinRating,
+      mechSearch,
+      mechTypeFilter,
+      mechAvailFilter,
+      mechMinRating,
+      mechSort,
+      mapCategory,
+      mapLocationQuery,
+      vehicleMode,
+      activeVehicle,
+    ]
+  );
+
+  useEffect(() => {
+    if (isDemonstrationMode) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLiveLoading(true);
+      setLiveError('');
+      vehicleOwnerApi
+        .getProviders(buildLiveParams(null), { signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          const payload = res.data?.data || res.data || {};
+          setLiveProviders(Array.isArray(payload.items) ? payload.items : []);
+          setLiveNextCursor(payload.next_cursor || null);
+          setLiveTotalMatching(Number(payload.total_matching ?? (payload.items?.length || 0)));
+          setLiveCoverageNote(payload.search_coverage_note || '');
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+            return;
+          }
+          setLiveProviders([]);
+          setLiveError(err?.response?.data?.message || 'Unable to load service providers.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLiveLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isDemonstrationMode, buildLiveParams, liveRetryTick]);
+
+  const handleLoadMoreLive = () => {
+    if (isDemonstrationMode || !liveNextCursor || liveLoadingMore) return;
+    setLiveLoadingMore(true);
+    vehicleOwnerApi
+      .getProviders(buildLiveParams(liveNextCursor))
+      .then((res) => {
+        const payload = res.data?.data || res.data || {};
+        const more = Array.isArray(payload.items) ? payload.items : [];
+        setLiveProviders((prev) => [...prev, ...more]);
+        setLiveNextCursor(payload.next_cursor || null);
+      })
+      .catch((err) => {
+        setLiveError(err?.response?.data?.message || 'Unable to load more providers.');
+      })
+      .finally(() => {
+        setLiveLoadingMore(false);
+      });
+  };
+
+  // Filtered Service Centres (Demo or Live)
   const filteredCentres = useMemo(() => {
+    if (!isDemonstrationMode) {
+      return liveProviders.filter((p) => p.provider_type === 'garage');
+    }
     const term = centreSearch.trim().toLowerCase();
+    const minRating = centreMinRating !== 'all' ? Number(centreMinRating) : 0;
     return DEMO_SERVICE_CENTRES.filter((c) => {
       if (centreTypeFilter !== 'all' && !(c.supported_vehicle_types || []).includes(centreTypeFilter)) {
         return false;
@@ -120,6 +261,9 @@ export default function FindServiceProvidersPage() {
       if (centreAvailFilter !== 'all' && c.availability !== centreAvailFilter) {
         return false;
       }
+      if (minRating > 0 && (c.average_rating == null || Number(c.average_rating) < minRating)) {
+        return false;
+      }
       if (!term) return true;
       return (
         c.business_name.toLowerCase().includes(term) ||
@@ -129,12 +273,21 @@ export default function FindServiceProvidersPage() {
         c.description.toLowerCase().includes(term)
       );
     });
-  }, [centreSearch, centreTypeFilter, centreCatFilter, centreDistrictFilter, centreAvailFilter, activeVehicle]);
+  }, [isDemonstrationMode, liveProviders, centreSearch, centreTypeFilter, centreCatFilter, centreDistrictFilter, centreAvailFilter, centreMinRating, activeVehicle]);
 
-  // Filtered Mechanics
+  // Filtered Mechanics (Demo or Live)
   const filteredMechanics = useMemo(() => {
-    const term = mechSearch.trim().toLowerCase();
     const minExp = mechMinExp !== '' ? Number(mechMinExp) : 0;
+    if (!isDemonstrationMode) {
+      return liveProviders.filter((m) => {
+        if (m.provider_type !== 'mechanic') return false;
+        if (mechSkillFilter !== 'all' && !(m.specialisations || []).includes(mechSkillFilter)) return false;
+        if (minExp > 0 && (m.experience_years || 0) < minExp) return false;
+        return true;
+      });
+    }
+    const term = mechSearch.trim().toLowerCase();
+    const minRating = mechMinRating !== 'all' ? Number(mechMinRating) : 0;
 
     const list = DEMO_MECHANICS.filter((m) => {
       if (mechTypeFilter !== 'all' && !(m.supported_vehicle_types || []).includes(mechTypeFilter)) {
@@ -150,6 +303,7 @@ export default function FindServiceProvidersPage() {
       if (mechAvailFilter !== 'all' && m.availability !== mechAvailFilter) return false;
       if (mechSkillFilter !== 'all' && !(m.specialisations || []).includes(mechSkillFilter)) return false;
       if (minExp > 0 && (m.experience_years || 0) < minExp) return false;
+      if (minRating > 0 && (m.average_rating == null || Number(m.average_rating) < minRating)) return false;
 
       if (!term) return true;
       return (
@@ -165,7 +319,7 @@ export default function FindServiceProvidersPage() {
       if (mechSort === 'name_asc') return a.name.localeCompare(b.name);
       return (b.experience_years || 0) - (a.experience_years || 0);
     });
-  }, [mechSearch, mechTypeFilter, mechAvailFilter, mechSkillFilter, mechMinExp, mechSort, activeVehicle]);
+  }, [isDemonstrationMode, liveProviders, mechSearch, mechTypeFilter, mechAvailFilter, mechSkillFilter, mechMinExp, mechMinRating, mechSort, activeVehicle]);
 
   // Filtered Map Providers
   const filteredMapProviders = useMemo(() => {
@@ -229,14 +383,25 @@ export default function FindServiceProvidersPage() {
 
   return (
     <div className="vo-page">
-      <div className="vo-demo-banner" role="note">
-        <span>
-          <strong>Find Service Providers Preview (Phase 05.3):</strong> Provider listings and
-          appointment previews use isolated demonstration records. Google Maps &amp; real bookings
-          will be integrated in Phases 16 and 17.
-        </span>
-        <span className="vo-badge vo-badge--blue">Demonstration Providers</span>
-      </div>
+      {isDemonstrationMode ? (
+        <div className="vo-demo-banner" role="note">
+          <span>
+            <strong>Find Service Providers Preview (Demo Mode):</strong> Provider listings and
+            appointment previews use isolated demonstration records. Google Maps &amp; real bookings
+            will be integrated in Phases 16 and 17.
+          </span>
+          <span className="vo-badge vo-badge--blue">Demonstration Providers</span>
+        </div>
+      ) : (
+        <div className="vo-demo-banner" role="note">
+          <span>
+            <strong>Verified Provider Directory:</strong> Showing approved &amp; email-verified
+            service providers from Firestore. Service bookings &amp; Google Maps will be integrated
+            in Phases 16 and 17.
+          </span>
+          <span className="vo-badge vo-badge--green">Live Provider Directory</span>
+        </div>
+      )}
 
       {toast && (
         <div
@@ -258,7 +423,9 @@ export default function FindServiceProvidersPage() {
         <div>
           <h2 className="vo-page-heading">Find Service Providers</h2>
           <p className="vo-page-desc">
-            Discover demonstration service centres, mechanics, and spare part shop locations.
+            {isDemonstrationMode
+              ? 'Discover demonstration service centres, mechanics, and spare part shop locations.'
+              : 'Discover verified service centres, mechanics, and spare part shop locations.'}
           </p>
         </div>
       </div>
@@ -272,7 +439,7 @@ export default function FindServiceProvidersPage() {
           className={`vo-tab-btn ${activeTab === 'centres' ? 'vo-tab-btn--active' : ''}`}
           onClick={() => setActiveTab('centres')}
         >
-          Service Centres ({DEMO_SERVICE_CENTRES.length})
+          Service Centres{isDemonstrationMode ? ` (${DEMO_SERVICE_CENTRES.length})` : activeTab === 'centres' ? ` (${filteredCentres.length})` : ''}
         </button>
         <button
           type="button"
@@ -281,7 +448,7 @@ export default function FindServiceProvidersPage() {
           className={`vo-tab-btn ${activeTab === 'mechanics' ? 'vo-tab-btn--active' : ''}`}
           onClick={() => setActiveTab('mechanics')}
         >
-          Mechanics ({DEMO_MECHANICS.length})
+          Mechanics{isDemonstrationMode ? ` (${DEMO_MECHANICS.length})` : activeTab === 'mechanics' ? ` (${filteredMechanics.length})` : ''}
         </button>
         <button
           type="button"
@@ -348,7 +515,10 @@ export default function FindServiceProvidersPage() {
               aria-label="Filter by service category"
             >
               <option value="all">All Service Categories</option>
-              {SERVICE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {(isDemonstrationMode || liveServiceCategories.length === 0
+                ? SERVICE_CATEGORIES
+                : liveServiceCategories.map((c) => c.name)
+              ).map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
             <select
               className="vo-select"
@@ -359,6 +529,8 @@ export default function FindServiceProvidersPage() {
               <option value="all">All Districts</option>
               <option value="Colombo">Colombo</option>
               <option value="Kandy">Kandy</option>
+              <option value="Gampaha">Gampaha</option>
+              <option value="Galle">Galle</option>
             </select>
             <select
               className="vo-select"
@@ -370,6 +542,16 @@ export default function FindServiceProvidersPage() {
               <option value="available">Available</option>
               <option value="booking_only">Booking Only</option>
             </select>
+            <select
+              className="vo-select"
+              value={centreMinRating}
+              onChange={(e) => setCentreMinRating(e.target.value)}
+              aria-label="Filter by minimum rating"
+            >
+              <option value="all">Any Rating</option>
+              <option value="4">4+ Stars</option>
+              <option value="3">3+ Stars</option>
+            </select>
             <button
               type="button"
               className="vo-btn vo-btn--secondary vo-btn--sm"
@@ -379,6 +561,7 @@ export default function FindServiceProvidersPage() {
                 setCentreCatFilter('all');
                 setCentreDistrictFilter('all');
                 setCentreAvailFilter('all');
+                setCentreMinRating('all');
               }}
             >
               Clear Filters
@@ -386,10 +569,30 @@ export default function FindServiceProvidersPage() {
           </div>
 
           <div style={{ fontSize: '0.84rem', color: '#64748b', fontWeight: 600 }}>
-            Showing {filteredCentres.length} demonstration service centre(s)
+            {isDemonstrationMode
+              ? `Showing ${filteredCentres.length} demonstration service centre(s)`
+              : liveLoading
+                ? 'Loading verified service centres...'
+                : `Showing ${filteredCentres.length}${liveTotalMatching > filteredCentres.length ? ` of ${liveTotalMatching}` : ''} verified service centre(s)`}
+            {!isDemonstrationMode && liveCoverageNote ? ` • ${liveCoverageNote}` : ''}
           </div>
 
-          {filteredCentres.length === 0 ? (
+          {!isDemonstrationMode && liveError && (
+            <div className="vo-empty-state" role="alert">
+              <p style={{ margin: '0 0 12px', color: '#b91c1c' }}>{liveError}</p>
+              <button
+                type="button"
+                className="vo-btn vo-btn--secondary vo-btn--sm"
+                onClick={() => setLiveRetryTick((t) => t + 1)}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {!isDemonstrationMode && liveLoading ? (
+            <div className="vo-empty-state">Loading service centres from Firestore...</div>
+          ) : filteredCentres.length === 0 ? (
             <div className="vo-empty-state">
               <h3 style={{ margin: '0 0 8px', color: '#0f172a' }}>No matching service centres</h3>
               <p style={{ margin: '0 0 14px', fontSize: '0.88rem' }}>
@@ -397,69 +600,99 @@ export default function FindServiceProvidersPage() {
               </p>
             </div>
           ) : (
-            <div className="vo-vehicles-grid">
-              {filteredCentres.map((centre) => (
-                <article key={centre.id} className="vo-vehicle-card">
-                  <div className="vo-vehicle-media" style={{ height: '124px' }}>
-                    <div className="vo-vehicle-fallback-icon">
-                      <span>Service Centre</span>
-                    </div>
-                    <div className="vo-vehicle-top-badges">
-                      <span className={`vo-badge ${centre.availability === 'available' ? 'vo-badge--green' : 'vo-badge--amber'}`}>
-                        {centre.availability === 'available' ? 'Available' : 'Booking Only'}
-                      </span>
-                      <span className="vo-badge vo-badge--slate">Demo</span>
-                    </div>
-                  </div>
-
-                  <div className="vo-vehicle-body">
-                    <div>
-                      <h3 className="vo-vehicle-title">{centre.business_name}</h3>
-                      <div className="vo-vehicle-sub">{centre.business_category}</div>
+            <>
+              <div className="vo-vehicles-grid">
+                {filteredCentres.map((centre) => (
+                  <article key={centre.id} className="vo-vehicle-card">
+                    <div className="vo-vehicle-media" style={{ height: '124px' }}>
+                      <div className="vo-vehicle-fallback-icon">
+                        <span>Service Centre</span>
+                      </div>
+                      <div className="vo-vehicle-top-badges">
+                        <span className={`vo-badge ${centre.availability === 'available' ? 'vo-badge--green' : 'vo-badge--amber'}`}>
+                          {centre.availability === 'available' ? 'Available' : centre.availability === 'booking_only' ? 'Booking Only' : 'Listed'}
+                        </span>
+                        <span className={`vo-badge ${isDemonstrationMode ? 'vo-badge--slate' : 'vo-badge--green'}`}>
+                          {isDemonstrationMode ? 'Demo' : 'Verified'}
+                        </span>
+                      </div>
                     </div>
 
-                    <div className="vo-vehicle-specs">
+                    <div className="vo-vehicle-body">
                       <div>
-                        <span className="vo-spec-label">Location</span>
-                        <span className="vo-spec-value">{centre.city}, {centre.district}</span>
+                        <h3 className="vo-vehicle-title">{centre.business_name}</h3>
+                        <div className="vo-vehicle-sub">{centre.business_category}</div>
                       </div>
-                      <div>
-                        <span className="vo-spec-label">Hours</span>
-                        <span className="vo-spec-value">{centre.working_hours}</span>
-                      </div>
-                      <div style={{ gridColumn: '1 / -1' }}>
-                        <span className="vo-spec-label">Supported Vehicles</span>
-                        <span className="vo-spec-value">{centre.supported_vehicle_types.join(', ')}</span>
-                      </div>
-                    </div>
 
-                    <div className="vo-vehicle-actions">
-                      <button
-                        type="button"
-                        className="vo-btn vo-btn--primary vo-btn--sm"
-                        onClick={() => setBookingState({ isOpen: true, centre, service: centre.services?.[0] || null })}
-                      >
-                        Book Service
-                      </button>
-                      <button
-                        type="button"
-                        className="vo-btn vo-btn--secondary vo-btn--sm"
-                        onClick={() => setDetailsProvider(centre)}
-                      >
-                        View Details
-                      </button>
-                      <button
-                        type="button"
-                        className="vo-btn vo-btn--secondary vo-btn--sm"
-                        onClick={() => openOnMap(centre)}
-                      >
-                        View on Map
-                      </button>
+                      <div className="vo-vehicle-specs">
+                        <div>
+                          <span className="vo-spec-label">Location</span>
+                          <span className="vo-spec-value">{[centre.city, centre.district].filter(Boolean).join(', ') || 'Not listed'}</span>
+                        </div>
+                        <div>
+                          <span className="vo-spec-label">Rating</span>
+                          <span className="vo-spec-value">
+                            {centre.review_count > 0 && centre.average_rating != null
+                              ? `${centre.average_rating} / 5 (${centre.review_count})`
+                              : 'No reviews yet'}
+                          </span>
+                        </div>
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <span className="vo-spec-label">Supported Vehicles</span>
+                          <span className="vo-spec-value">
+                            {(centre.supported_vehicle_types || []).length > 0
+                              ? centre.supported_vehicle_types.join(', ')
+                              : 'Not listed'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="vo-vehicle-actions">
+                        <button
+                          type="button"
+                          className="vo-btn vo-btn--primary vo-btn--sm"
+                          onClick={() => {
+                            if (!isDemonstrationMode) {
+                              showToast('Live service booking persistence will be integrated in Phase 17.');
+                              return;
+                            }
+                            setBookingState({ isOpen: true, centre, service: centre.services?.[0] || null });
+                          }}
+                        >
+                          Book Service
+                        </button>
+                        <button
+                          type="button"
+                          className="vo-btn vo-btn--secondary vo-btn--sm"
+                          onClick={() => setDetailsProvider(centre)}
+                        >
+                          View Details
+                        </button>
+                        <button
+                          type="button"
+                          className="vo-btn vo-btn--secondary vo-btn--sm"
+                          onClick={() => openOnMap(centre)}
+                        >
+                          View on Map
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </article>
-              ))}
-            </div>
+                  </article>
+                ))}
+              </div>
+              {!isDemonstrationMode && liveNextCursor && (
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    className="vo-btn vo-btn--secondary"
+                    disabled={liveLoadingMore}
+                    onClick={handleLoadMoreLive}
+                  >
+                    {liveLoadingMore ? 'Loading more...' : 'Load More Service Centres'}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -516,6 +749,16 @@ export default function FindServiceProvidersPage() {
             />
             <select
               className="vo-select"
+              value={mechMinRating}
+              onChange={(e) => setMechMinRating(e.target.value)}
+              aria-label="Filter mechanics by minimum rating"
+            >
+              <option value="all">Any Rating</option>
+              <option value="4">4+ Stars</option>
+              <option value="3">3+ Stars</option>
+            </select>
+            <select
+              className="vo-select"
               value={mechSort}
               onChange={(e) => setMechSort(e.target.value)}
               aria-label="Sort mechanics"
@@ -532,14 +775,21 @@ export default function FindServiceProvidersPage() {
                 setMechSkillFilter('all');
                 setMechAvailFilter('all');
                 setMechMinExp('');
+                setMechMinRating('all');
               }}
             >
               Clear Filters
             </button>
           </div>
 
-          {filteredMechanics.length === 0 ? (
-            <div className="vo-empty-state">No mechanics match your current filters.</div>
+          {!isDemonstrationMode && liveLoading ? (
+            <div className="vo-empty-state">Loading verified mechanics from Firestore...</div>
+          ) : filteredMechanics.length === 0 ? (
+            <div className="vo-empty-state">
+              {isDemonstrationMode
+                ? 'No mechanics match your current filters.'
+                : 'No approved and email-verified mechanics are currently registered in Firestore matching your filters.'}
+            </div>
           ) : (
             <div className="vo-vehicles-grid">
               {filteredMechanics.map((mech) => (
@@ -551,12 +801,12 @@ export default function FindServiceProvidersPage() {
                         <div className="vo-vehicle-sub">{mech.business_name}</div>
                       </div>
                       <span className={`vo-badge ${mech.availability === 'available' ? 'vo-badge--green' : 'vo-badge--amber'}`}>
-                        {mech.availability === 'available' ? 'Available' : 'Busy'}
+                        {mech.availability === 'available' ? 'Available' : mech.availability === 'busy' ? 'Busy' : 'Verified'}
                       </span>
                     </div>
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                      {mech.repair_skills.map((s) => (
+                      {(mech.repair_skills || []).map((s) => (
                         <span key={s} className="vo-badge vo-badge--blue">{s}</span>
                       ))}
                     </div>
@@ -564,23 +814,29 @@ export default function FindServiceProvidersPage() {
                     <div className="vo-vehicle-specs">
                       <div>
                         <span className="vo-spec-label">Service Area</span>
-                        <span className="vo-spec-value">{mech.service_area}</span>
+                        <span className="vo-spec-value">{mech.service_area || mech.city || 'Not listed'}</span>
                       </div>
                       <div>
                         <span className="vo-spec-label">Experience</span>
-                        <span className="vo-spec-value">{mech.experience_years} years</span>
+                        <span className="vo-spec-value">
+                          {mech.experience_years != null ? `${mech.experience_years} years` : 'Not specified'}
+                        </span>
                       </div>
                       <div>
-                        <span className="vo-spec-label">Call-Out Fee</span>
+                        <span className="vo-spec-label">Rating</span>
                         <span className="vo-spec-value">
-                          {typeof mech.callout_fee === 'number'
-                            ? `LKR ${mech.callout_fee.toLocaleString()}`
-                            : 'Not listed'}
+                          {mech.review_count > 0 && mech.average_rating != null
+                            ? `${mech.average_rating} / 5 (${mech.review_count})`
+                            : 'No reviews yet'}
                         </span>
                       </div>
                       <div>
                         <span className="vo-spec-label">Vehicles</span>
-                        <span className="vo-spec-value">{mech.supported_vehicle_types.join(', ')}</span>
+                        <span className="vo-spec-value">
+                          {(mech.supported_vehicle_types || []).length > 0
+                            ? mech.supported_vehicle_types.join(', ')
+                            : 'Not listed'}
+                        </span>
                       </div>
                     </div>
 
@@ -689,7 +945,7 @@ export default function FindServiceProvidersPage() {
                   }}
                 >
                   <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
-                    Google Maps Display Unavailable in Phase 05.3
+                    Google Maps Integration Pending (Phase 16)
                   </div>
                   <p style={{ margin: 0, maxWidth: '460px', fontSize: '0.86rem', color: '#64748b', lineHeight: 1.55 }}>
                     Live map tiles, geocoding, distance calculations, and turn-by-turn directions
@@ -785,7 +1041,11 @@ export default function FindServiceProvidersPage() {
       <ProviderDetailsModal
         provider={detailsProvider}
         onClose={() => setDetailsProvider(null)}
-        onBookService={(centre, service) => setBookingState({ isOpen: true, centre, service })}
+        onBookService={
+          isDemonstrationMode
+            ? (centre, service) => setBookingState({ isOpen: true, centre, service })
+            : () => showToast('Live service booking persistence will be integrated in Phase 17.')
+        }
         onViewLocation={openOnMap}
       />
 

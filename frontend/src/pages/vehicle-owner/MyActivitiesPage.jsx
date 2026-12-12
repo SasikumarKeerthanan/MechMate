@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
+import { vehicleOwnerApi } from '../../api/services';
 import {
   BOOKING_STATUSES,
   BOOKING_TERMINAL_STATUSES,
@@ -93,6 +94,42 @@ function renderStars(rating) {
   return '★'.repeat(count) + '☆'.repeat(5 - count);
 }
 
+function formatSnapshotVehicleLabel(snap) {
+  if (!snap) return 'Historical Vehicle';
+  const base = [snap.brand, snap.model, snap.year].filter(Boolean).join(' ');
+  return snap.nickname ? `${snap.nickname}${base ? ` (${base})` : ''}` : base || snap.vehicle_type || 'Historical Vehicle';
+}
+
+function normalizeLiveBooking(b) {
+  return {
+    ...b,
+    status: b.status_label || b.status || 'Unknown',
+    canonical_status: b.status,
+    provider_name: b.provider_snapshot?.business_name || 'Service Centre',
+    service_name: b.service_snapshot?.name || 'Service',
+    vehicle_label: formatSnapshotVehicleLabel(b.vehicle_snapshot),
+    estimated_price_lkr: b.estimated_price,
+    final_price_lkr: b.final_price,
+  };
+}
+
+function normalizeLiveRequest(r) {
+  const loc = r.location;
+  const locSummary = loc
+    ? [loc.address, loc.city, loc.district].filter(Boolean).join(', ')
+    : 'Location not recorded';
+  return {
+    ...r,
+    status: r.status_label || r.status || 'Unknown',
+    canonical_status: r.status,
+    mechanic_name: r.mechanic_snapshot?.name || r.mechanic_snapshot?.business_name || 'Unassigned',
+    vehicle_label: formatSnapshotVehicleLabel(r.vehicle_snapshot),
+    location_summary: locSummary,
+    description: r.breakdown_description || '',
+    recorded_charge_lkr: r.final_price ?? r.estimated_price ?? null,
+  };
+}
+
 export default function MyActivitiesPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -128,6 +165,21 @@ export default function MyActivitiesPage() {
     removeReview,
   } = useVehicleOwner();
 
+  const [liveBookings, setLiveBookings] = useState([]);
+  const [liveBookingsCursor, setLiveBookingsCursor] = useState(null);
+  const [liveBookingsLoading, setLiveBookingsLoading] = useState(false);
+  const [liveBookingsError, setLiveBookingsError] = useState('');
+  const [liveBookingsRetry, setLiveBookingsRetry] = useState(0);
+
+  const [liveRequests, setLiveRequests] = useState([]);
+  const [liveRequestsCursor, setLiveRequestsCursor] = useState(null);
+  const [liveRequestsLoading, setLiveRequestsLoading] = useState(false);
+  const [liveRequestsError, setLiveRequestsError] = useState('');
+  const [liveRequestsRetry, setLiveRequestsRetry] = useState(0);
+
+  const effectiveBookings = isDemonstrationMode ? serviceBookings : liveBookings;
+  const effectiveRequests = isDemonstrationMode ? emergencyRequests : liveRequests;
+
   const [toast, setToast] = useState('');
   const showToast = (msg) => {
     setToast(msg);
@@ -150,14 +202,14 @@ export default function MyActivitiesPage() {
 
   // --- Summary Counts (consistent with Dashboard) ---
   const upcomingBookingsCount = useMemo(
-    () => serviceBookings.filter((b) => BOOKING_UPCOMING_STATUSES.includes(b.status)).length,
-    [serviceBookings]
+    () => effectiveBookings.filter((b) => BOOKING_UPCOMING_STATUSES.includes(b.status) || ['pending', 'confirmed', 'reschedule_pending'].includes(b.canonical_status)).length,
+    [effectiveBookings]
   );
   const completedActivitiesCount = useMemo(() => {
-    const completedBookings = serviceBookings.filter((b) => b.status === 'Completed').length;
-    const completedRequests = emergencyRequests.filter((r) => r.status === 'Completed').length;
+    const completedBookings = effectiveBookings.filter((b) => b.status === 'Completed' || b.canonical_status === 'completed').length;
+    const completedRequests = effectiveRequests.filter((r) => r.status === 'Completed' || r.canonical_status === 'completed').length;
     return completedBookings + completedRequests;
-  }, [serviceBookings, emergencyRequests]);
+  }, [effectiveBookings, effectiveRequests]);
 
   // --- Reviewed Activity Lookup ---
   const reviewedActivityIds = useMemo(() => {
@@ -194,6 +246,7 @@ export default function MyActivitiesPage() {
   }, [vehicles, serviceBookings]);
 
   const filteredBookings = useMemo(() => {
+    if (!isDemonstrationMode) return liveBookings;
     const term = bkSearch.trim().toLowerCase();
     const list = serviceBookings.filter((b) => {
       if (bkCategory === 'upcoming' && !BOOKING_UPCOMING_STATUSES.includes(b.status)) return false;
@@ -223,7 +276,45 @@ export default function MyActivitiesPage() {
       const db = b.created_at || b.preferred_date || '';
       return bkSort === 'oldest' ? da.localeCompare(db) : db.localeCompare(da);
     });
-  }, [serviceBookings, bkCategory, bkSearch, bkStatus, bkVehicle, bkDateFrom, bkDateTo, bkDateError, bkSort]);
+  }, [isDemonstrationMode, liveBookings, serviceBookings, bkCategory, bkSearch, bkStatus, bkVehicle, bkDateFrom, bkDateTo, bkDateError, bkSort]);
+
+  useEffect(() => {
+    if (isDemonstrationMode || bkDateError) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLiveBookingsLoading(true);
+      setLiveBookingsError('');
+      const params = { sort: bkSort, limit: 20 };
+      if (bkCategory !== 'all') params.group = bkCategory;
+      if (bkStatus !== 'all') params.status = bkStatus.toLowerCase().replace(/\s+/g, '_');
+      if (bkVehicle !== 'all') params.vehicle_id = bkVehicle;
+      if (bkDateFrom) params.from_date = bkDateFrom;
+      if (bkDateTo) params.to_date = bkDateTo;
+      if (bkSearch.trim()) params.q = bkSearch.trim();
+
+      vehicleOwnerApi
+        .getServiceBookings(params, { signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          const payload = res.data?.data || res.data || {};
+          setLiveBookings(Array.isArray(payload.items) ? payload.items.map(normalizeLiveBooking) : []);
+          setLiveBookingsCursor(payload.next_cursor || null);
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+          setLiveBookings([]);
+          setLiveBookingsError(err?.response?.data?.message || 'Unable to load service bookings.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLiveBookingsLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isDemonstrationMode, bkCategory, bkStatus, bkVehicle, bkDateFrom, bkDateTo, bkDateError, bkSearch, bkSort, liveBookingsRetry]);
 
   const clearBookingFilters = () => {
     setBkCategory('all');
@@ -261,6 +352,7 @@ export default function MyActivitiesPage() {
   }, [vehicles, emergencyRequests]);
 
   const filteredRequests = useMemo(() => {
+    if (!isDemonstrationMode) return liveRequests;
     const term = rqSearch.trim().toLowerCase();
     const list = emergencyRequests.filter((r) => {
       if (rqCategory === 'active' && REQUEST_TERMINAL_STATUSES.includes(r.status)) return false;
@@ -293,7 +385,45 @@ export default function MyActivitiesPage() {
       const db = b.created_at || '';
       return rqSort === 'oldest' ? da.localeCompare(db) : db.localeCompare(da);
     });
-  }, [emergencyRequests, rqCategory, rqSearch, rqStatus, rqVehicle, rqDateFrom, rqDateTo, rqDateError, rqSort]);
+  }, [isDemonstrationMode, liveRequests, emergencyRequests, rqCategory, rqSearch, rqStatus, rqVehicle, rqDateFrom, rqDateTo, rqDateError, rqSort]);
+
+  useEffect(() => {
+    if (isDemonstrationMode || rqDateError) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLiveRequestsLoading(true);
+      setLiveRequestsError('');
+      const params = { sort: rqSort, limit: 20 };
+      if (rqCategory !== 'all') params.group = rqCategory;
+      if (rqStatus !== 'all') params.status = rqStatus.toLowerCase().replace(/\s+/g, '_');
+      if (rqVehicle !== 'all') params.vehicle_id = rqVehicle;
+      if (rqDateFrom) params.from_date = rqDateFrom;
+      if (rqDateTo) params.to_date = rqDateTo;
+      if (rqSearch.trim()) params.q = rqSearch.trim();
+
+      vehicleOwnerApi
+        .getMechanicRequests(params, { signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          const payload = res.data?.data || res.data || {};
+          setLiveRequests(Array.isArray(payload.items) ? payload.items.map(normalizeLiveRequest) : []);
+          setLiveRequestsCursor(payload.next_cursor || null);
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
+          setLiveRequests([]);
+          setLiveRequestsError(err?.response?.data?.message || 'Unable to load mechanic requests.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLiveRequestsLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isDemonstrationMode, rqCategory, rqStatus, rqVehicle, rqDateFrom, rqDateTo, rqDateError, rqSearch, rqSort, liveRequestsRetry]);
 
   const clearRequestFilters = () => {
     setRqCategory('all');
@@ -425,6 +555,11 @@ export default function MyActivitiesPage() {
   };
 
   const handleRescheduleSubmit = (payload) => {
+    if (!isDemonstrationMode) {
+      showToast('Live booking rescheduling will be integrated in Phase 17.');
+      setRescheduleTarget(null);
+      return { error: 'Booking rescheduling is pending Phase 17.' };
+    }
     if (!rescheduleTarget) return { error: 'No booking selected.' };
     const result = rescheduleServiceBooking(rescheduleTarget.id, payload);
     if (result?.success) {
@@ -438,6 +573,12 @@ export default function MyActivitiesPage() {
   };
 
   const handleConfirmCancelBooking = () => {
+    if (!isDemonstrationMode) {
+      showToast('Live booking cancellation will be integrated in Phase 17.');
+      setCancelBookingTarget(null);
+      setCancelBookingReason('');
+      return;
+    }
     if (!cancelBookingTarget) return;
     const result = cancelServiceBooking(cancelBookingTarget.id, cancelBookingReason);
     if (result?.success) {
@@ -451,6 +592,12 @@ export default function MyActivitiesPage() {
   };
 
   const handleConfirmCancelRequest = () => {
+    if (!isDemonstrationMode) {
+      showToast('Live mechanic request cancellation will be integrated in Phase 17.');
+      setCancelRequestTarget(null);
+      setCancelRequestReason('');
+      return;
+    }
     if (!cancelRequestTarget) return;
     cancelEmergencyRequest(cancelRequestTarget.id, cancelRequestReason);
     showToast(
@@ -462,6 +609,11 @@ export default function MyActivitiesPage() {
   };
 
   const handleReviewSubmit = (payload) => {
+    if (!isDemonstrationMode) {
+      showToast('Genuine review submission will be integrated in Phase 06.7.');
+      setReviewModal({ isOpen: false, mode: 'create', target: null });
+      return { error: 'Review persistence is pending Phase 06.7.' };
+    }
     if (reviewModal.mode === 'edit' && reviewModal.target) {
       updateReview(reviewModal.target.id, payload);
       showToast('Review updated in demonstration mode.');
@@ -477,6 +629,11 @@ export default function MyActivitiesPage() {
   };
 
   const handleConfirmRemoveReview = () => {
+    if (!isDemonstrationMode) {
+      showToast('Genuine review management will be integrated in Phase 06.7.');
+      setRemoveReviewTarget(null);
+      return;
+    }
     if (!removeReviewTarget) return;
     removeReview(removeReviewTarget.id);
     showToast('Review removed from demonstration session.');
@@ -628,7 +785,7 @@ export default function MyActivitiesPage() {
           className={`vo-tab-btn ${activeTab === 'requests' ? 'vo-tab-btn--active' : ''}`}
           onClick={() => switchTab('requests')}
         >
-          Mechanic Requests ({emergencyRequests.length})
+          Mechanic Requests ({effectiveRequests.length})
         </button>
         <button
           type="button"
@@ -755,9 +912,24 @@ export default function MyActivitiesPage() {
             </div>
           </div>
 
-          {serviceBookings.length === 0 ? (
+          {!isDemonstrationMode && liveBookingsError && (
+            <div className="vo-empty" role="alert">
+              <p style={{ margin: '0 0 10px', color: '#b91c1c' }}>{liveBookingsError}</p>
+              <button type="button" className="vo-btn vo-btn--secondary vo-btn--sm" onClick={() => setLiveBookingsRetry((t) => t + 1)}>
+                Retry
+              </button>
+            </div>
+          )}
+
+          {!isDemonstrationMode && liveBookingsLoading ? (
+            <div className="vo-empty">Loading service bookings from Firestore...</div>
+          ) : effectiveBookings.length === 0 ? (
             <div className="vo-empty">
-              <p style={{ margin: '0 0 10px' }}>You have no service bookings in this session yet.</p>
+              <p style={{ margin: '0 0 10px' }}>
+                {isDemonstrationMode
+                  ? 'You have no service bookings in this session yet.'
+                  : 'You have no recorded service bookings yet. Live booking creation will be integrated in Phase 17.'}
+              </p>
               <Link to="/vehicle-owner/service-providers" className="vo-btn vo-btn--primary vo-btn--sm">
                 Browse Service Centres
               </Link>
@@ -1007,9 +1179,24 @@ export default function MyActivitiesPage() {
             </div>
           </div>
 
-          {emergencyRequests.length === 0 ? (
+          {!isDemonstrationMode && liveRequestsError && (
+            <div className="vo-empty" role="alert">
+              <p style={{ margin: '0 0 10px', color: '#b91c1c' }}>{liveRequestsError}</p>
+              <button type="button" className="vo-btn vo-btn--secondary vo-btn--sm" onClick={() => setLiveRequestsRetry((t) => t + 1)}>
+                Retry
+              </button>
+            </div>
+          )}
+
+          {!isDemonstrationMode && liveRequestsLoading ? (
+            <div className="vo-empty">Loading mechanic assistance history from Firestore...</div>
+          ) : effectiveRequests.length === 0 ? (
             <div className="vo-empty">
-              <p style={{ margin: '0 0 10px' }}>No emergency mechanic requests recorded in this session.</p>
+              <p style={{ margin: '0 0 10px' }}>
+                {isDemonstrationMode
+                  ? 'No emergency mechanic requests recorded in this session.'
+                  : 'No mechanic assistance requests recorded yet. Emergency dispatch will be integrated in Phase 17.'}
+              </p>
               <Link to="/vehicle-owner/emergency-assistance" className="vo-btn vo-btn--danger vo-btn--sm">
                 Request Emergency Assistance
               </Link>

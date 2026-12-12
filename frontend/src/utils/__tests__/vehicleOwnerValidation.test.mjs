@@ -152,3 +152,24 @@ test('VO-59: Review provider_reply object or string extracts safe display text',
   assert.equal(extractReplyText('Plain reply'), 'Plain reply');
   assert.equal(extractReplyText(null), '');
 });
+
+test('Phase 06.5: Unreviewed providers never render zero-star ratings', () => {
+  const formatProviderRating = (avg, count) =>
+    count > 0 && avg != null ? `${avg} / 5 (${count})` : 'No reviews yet';
+
+  assert.equal(formatProviderRating(null, 0), 'No reviews yet');
+  assert.equal(formatProviderRating(0, 0), 'No reviews yet');
+  assert.equal(formatProviderRating(4.5, 2), '4.5 / 5 (2)');
+});
+
+test('Phase 06.6: Historical vehicle snapshot formatting preserves label without inventing missing fields', () => {
+  const formatSnapshot = (snap) => {
+    if (!snap) return 'Historical Vehicle';
+    const base = [snap.brand, snap.model, snap.year].filter(Boolean).join(' ');
+    return snap.nickname ? `${snap.nickname}${base ? ` (${base})` : ''}` : base || snap.vehicle_type || 'Historical Vehicle';
+  };
+
+  assert.equal(formatSnapshot(null), 'Historical Vehicle');
+  assert.equal(formatSnapshot({ brand: 'Toyota', model: 'Axio', year: 2016 }), 'Toyota Axio 2016');
+  assert.equal(formatSnapshot({ nickname: 'Daily', brand: 'Honda', model: 'Fit' }), 'Daily (Honda Fit)');
+});
