@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from './AuthContext';
+import { vehicleOwnerApi } from '../api/services';
 import {
   createInitialDemoVehicles,
   BOOKING_TERMINAL_STATUSES,
@@ -83,8 +84,10 @@ export function VehicleOwnerProvider({ children }) {
     avatar_url: '',
   });
   const [preferences, setPreferences] = useState(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [avatarUrl, setAvatarUrl] = useState('');
 
   const objectUrlsRef = useRef(new Set());
+  const activeSessionRef = useRef(sessionKey);
 
   const revokeObjectUrl = useCallback((url) => {
     if (url && typeof url === 'string' && url.startsWith('blob:')) {
@@ -95,6 +98,7 @@ export function VehicleOwnerProvider({ children }) {
 
   // Reset isolated demonstration state when authenticated user changes
   useEffect(() => {
+    activeSessionRef.current = sessionKey;
     setVehicles(DEMO_MODE_ENABLED ? createInitialDemoVehicles() : []);
     setDiagnosisRecords(DEMO_MODE_ENABLED ? DEMO_DIAGNOSIS_RECORDS : []);
     setComparisonParts([]);
@@ -104,6 +108,13 @@ export function VehicleOwnerProvider({ children }) {
     setNotifications(DEMO_MODE_ENABLED ? DEMO_NOTIFICATIONS : []);
     setInquiries(DEMO_MODE_ENABLED ? DEMO_PROVIDER_INQUIRIES : []);
     setSupportTickets(DEMO_MODE_ENABLED ? DEMO_SUPPORT_TICKETS : []);
+    setAvatarUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev);
+        objectUrlsRef.current.delete(prev);
+      }
+      return '';
+    });
     setProfilePreview((prev) => {
       if (prev.avatar_url && prev.avatar_url.startsWith('blob:')) {
         URL.revokeObjectURL(prev.avatar_url);
@@ -728,6 +739,50 @@ export function VehicleOwnerProvider({ children }) {
     setPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
   }, []);
 
+  const setAvatarFromBlob = useCallback(
+    (blob) => {
+      if (!blob) return;
+      const nextUrl = URL.createObjectURL(blob);
+      trackObjectUrl(nextUrl);
+      setAvatarUrl((prev) => {
+        if (prev && prev !== nextUrl) revokeObjectUrl(prev);
+        return nextUrl;
+      });
+    },
+    [trackObjectUrl, revokeObjectUrl]
+  );
+
+  const clearAvatarUrl = useCallback(() => {
+    setAvatarUrl((prev) => {
+      if (prev) revokeObjectUrl(prev);
+      return '';
+    });
+  }, [revokeObjectUrl]);
+
+  const loadAuthenticatedAvatar = useCallback(
+    async (hasAvatar) => {
+      if (!hasAvatar || !user) {
+        clearAvatarUrl();
+        return;
+      }
+      const capturedSession = activeSessionRef.current;
+      try {
+        const { data: blob } = await vehicleOwnerApi.getAvatar();
+        if (activeSessionRef.current !== capturedSession) return;
+        if (blob && blob.size > 0) {
+          setAvatarFromBlob(blob);
+        } else {
+          clearAvatarUrl();
+        }
+      } catch {
+        if (activeSessionRef.current === capturedSession) {
+          clearAvatarUrl();
+        }
+      }
+    },
+    [user, setAvatarFromBlob, clearAvatarUrl]
+  );
+
   const activeRequests = emergencyRequests.filter(
     (r) => !['Completed', 'Cancelled', 'Rejected'].includes(r.status)
   );
@@ -752,6 +807,7 @@ export function VehicleOwnerProvider({ children }) {
         inquiries,
         supportTickets,
         profilePreview,
+        avatarUrl,
         preferences,
         addVehicle,
         updateVehicle,
@@ -781,6 +837,9 @@ export function VehicleOwnerProvider({ children }) {
         markTicketRead,
         updateProfilePreview,
         removeProfileAvatar,
+        setAvatarFromBlob,
+        clearAvatarUrl,
+        loadAuthenticatedAvatar,
         updatePreferences,
         resetPreferences,
       }}

@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ProviderOnboardingController;
 use App\Http\Controllers\Api\ServiceCentre\ServiceCentreController;
 use App\Http\Controllers\Api\ShopOwner\ShopOwnerController;
+use App\Http\Controllers\Api\VehicleOwner\VehicleOwnerProfileController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -161,4 +162,15 @@ Route::prefix('garage')->middleware(['firebase.auth', 'role:Service Centre Owner
 
     // Analytics
     Route::get('/analytics', [ServiceCentreController::class, 'analytics']);
+});
+
+// ── Vehicle Owner routes (Phase 06.2: Profile, Avatar & Preferences) ──────────
+Route::prefix('vehicle-owner')->middleware(['firebase.auth', 'role:Vehicle Owner'])->group(function () {
+    Route::get('/profile',           [VehicleOwnerProfileController::class, 'show']);
+    Route::patch('/profile',         [VehicleOwnerProfileController::class, 'update']);
+    Route::post('/profile/avatar',   [VehicleOwnerProfileController::class, 'uploadAvatar']);
+    Route::get('/profile/avatar',    [VehicleOwnerProfileController::class, 'showAvatar']);
+    Route::delete('/profile/avatar', [VehicleOwnerProfileController::class, 'destroyAvatar']);
+    Route::get('/preferences',       [VehicleOwnerProfileController::class, 'getPreferences']);
+    Route::patch('/preferences',     [VehicleOwnerProfileController::class, 'updatePreferences']);
 });

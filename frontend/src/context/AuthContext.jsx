@@ -3,6 +3,9 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendEmailVerification,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
   onIdTokenChanged,
   signOut,
 } from 'firebase/auth';
@@ -41,8 +44,12 @@ export function getFirebaseErrorMessage(err) {
       return 'This action link has expired. Please request a new one.';
     case 'auth/invalid-action-code':
       return 'This action link is invalid or has already been used.';
+    case 'auth/requires-recent-login':
+      return 'For your security, please sign out and sign in again before changing your password.';
+    case 'auth/network-request-failed':
+      return 'Network error while contacting authentication service. Please check your connection.';
     default:
-      return err?.response?.data?.message || err?.message || 'Authentication failed. Please try again.';
+      return err?.response?.data?.message || 'Authentication failed. Please try again.';
   }
 }
 
@@ -265,6 +272,69 @@ export function AuthProvider({ children }) {
     clearSession();
   }, [clearSession]);
 
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser || !firebaseUser.email) {
+      throw new Error('Your authentication session has expired. Please sign in again.');
+    }
+
+    const usesPasswordProvider = (firebaseUser.providerData || []).some(
+      (p) => p?.providerId === 'password'
+    );
+    if (!usesPasswordProvider) {
+      throw new Error('Password changes are only supported for email and password accounts.');
+    }
+
+    const initialUid = firebaseUser.uid;
+    try {
+      const credential = EmailAuthProvider.credential(firebaseUser.email, currentPassword);
+      await reauthenticateWithCredential(firebaseUser, credential);
+      if (auth.currentUser?.uid !== initialUid) {
+        throw new Error('Active account changed during password verification. Please try again.');
+      }
+      await updatePassword(firebaseUser, newPassword);
+    } catch (err) {
+      if (err?.code === 'auth/wrong-password' || err?.code === 'auth/invalid-credential') {
+        throw new Error('Current password is incorrect. Please try again.');
+      }
+      if (err?.message?.startsWith('Active account changed')) {
+        throw err;
+      }
+      throw new Error(getFirebaseErrorMessage(err));
+    }
+
+    try {
+      const freshToken = await firebaseUser.getIdToken(true);
+      localStorage.setItem('mechmate_token', freshToken);
+      return { passwordUpdated: true, tokenRefreshed: true };
+    } catch {
+      return {
+        passwordUpdated: true,
+        tokenRefreshed: false,
+        warning:
+          'Your password was updated, but refreshing your session token failed. Please sign in again with your new password.',
+      };
+    }
+  }, []);
+
+  const syncDisplayProfile = useCallback((profileData) => {
+    if (!profileData || typeof profileData !== 'object') return;
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        name: typeof profileData.name === 'string' && profileData.name.trim() ? profileData.name.trim() : prev.name,
+        phone: profileData.phone !== undefined ? profileData.phone : prev.phone,
+        city: profileData.city !== undefined ? profileData.city : prev.city,
+        district: profileData.district !== undefined ? profileData.district : prev.district,
+        address: profileData.address !== undefined ? profileData.address : prev.address,
+        postal_code: profileData.postal_code !== undefined ? profileData.postal_code : prev.postal_code,
+      };
+      localStorage.setItem('mechmate_user', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const token =
     localStorage.getItem('mechmate_token') ||
     localStorage.getItem('mechmate_admin_token');
@@ -285,6 +355,8 @@ export function AuthProvider({ children }) {
         registerProvider,
         resendVerificationEmail,
         refreshAndSyncEmailVerification,
+        changePassword,
+        syncDisplayProfile,
         logout,
       }}
     >

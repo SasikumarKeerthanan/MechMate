@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useVehicleOwner } from '../../context/VehicleOwnerContext';
+import { vehicleOwnerApi } from '../../api/services';
+import { DEFAULT_NOTIFICATION_PREFERENCES } from '../../services/vehicleOwnerDemoData';
 import PasswordInput from '../../components/auth/PasswordInput';
 import { POSTAL_CODE_REGEX, SL_PHONE_REGEX } from '../../utils/vehicleOwnerValidation';
 import '../auth/Auth.css';
@@ -19,16 +21,18 @@ export default function ProfileSettingsPage() {
     VALID_TABS.includes(tabParam) ? tabParam : 'personal'
   );
 
-  const { user, logout } = useAuth();
+  const { user, changePassword, syncDisplayProfile, logout } = useAuth();
   const {
     defaultVehicle,
-    profilePreview,
-    preferences,
-    updateProfilePreview,
-    removeProfileAvatar,
-    updatePreferences,
-    resetPreferences,
+    avatarUrl,
+    setAvatarFromBlob,
+    clearAvatarUrl,
+    loadAuthenticatedAvatar,
   } = useVehicleOwner();
+
+  const sessionId = user?.id || user?.firebase_uid || 'guest';
+  const activeSessionRef = useRef(sessionId);
+  activeSessionRef.current = sessionId;
 
   const [toast, setToast] = useState('');
   const showToast = (msg) => {
@@ -55,60 +59,113 @@ export default function ProfileSettingsPage() {
   const authStatus = user?.status || 'active';
   const isEmailVerified = Boolean(user?.email_verified);
 
-  const displayName = profilePreview.name || authName;
-  const displayInitial = displayName.charAt(0).toUpperCase();
+  // --- Tab 1: Personal Information State ---
+  const [savedProfile, setSavedProfile] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileLoadError, setProfileLoadError] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileSaveError, setProfileSaveError] = useState('');
 
-  // --- Tab 1: Personal Information Form ---
   const [formValues, setFormValues] = useState({
-    name: profilePreview.name || user?.name || '',
-    phone: profilePreview.phone || user?.phone || '',
-    city: profilePreview.city || user?.city || '',
-    district: profilePreview.district || user?.district || '',
-    address: profilePreview.address || user?.address || '',
-    postal_code: profilePreview.postal_code || user?.postal_code || '',
+    name: user?.name || '',
+    phone: user?.phone || '',
+    city: user?.city || '',
+    district: user?.district || '',
+    address: user?.address || '',
+    postal_code: user?.postal_code || '',
   });
   const [profileErrors, setProfileErrors] = useState({});
-  const [avatarError, setAvatarError] = useState('');
   const [profileDirty, setProfileDirty] = useState(false);
 
-  useEffect(() => {
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
+
+  const applyProfileToForm = useCallback((prof) => {
     setFormValues({
-      name: profilePreview.name || user?.name || '',
-      phone: profilePreview.phone || user?.phone || '',
-      city: profilePreview.city || user?.city || '',
-      district: profilePreview.district || user?.district || '',
-      address: profilePreview.address || user?.address || '',
-      postal_code: profilePreview.postal_code || user?.postal_code || '',
+      name: prof?.name || '',
+      phone: prof?.phone || '',
+      city: prof?.city || '',
+      district: prof?.district || '',
+      address: prof?.address || '',
+      postal_code: prof?.postal_code || '',
     });
     setProfileDirty(false);
     setProfileErrors({});
-  }, [user, profilePreview]);
+  }, []);
+
+  const fetchProfile = useCallback(async () => {
+    const capturedSession = activeSessionRef.current;
+    setProfileLoading(true);
+    setProfileLoadError('');
+    try {
+      const { data } = await vehicleOwnerApi.getProfile();
+      if (activeSessionRef.current !== capturedSession) return;
+      if (data?.profile) {
+        setSavedProfile(data.profile);
+        applyProfileToForm(data.profile);
+        syncDisplayProfile(data.profile);
+        loadAuthenticatedAvatar(Boolean(data.profile.has_avatar));
+      }
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return;
+      setProfileLoadError(
+        err?.response?.data?.message || 'Unable to load your profile from the server.'
+      );
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setProfileLoading(false);
+      }
+    }
+  }, [applyProfileToForm, syncDisplayProfile, loadAuthenticatedAvatar]);
+
+  // --- Tab 3: Preferences State ---
+  const [savedPrefs, setSavedPrefs] = useState(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [prefDraft, setPrefDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [prefsLoading, setPrefsLoading] = useState(true);
+  const [prefsLoadError, setPrefsLoadError] = useState('');
+  const [prefsSaving, setPrefsSaving] = useState(false);
+  const [prefsSaveError, setPrefsSaveError] = useState('');
+  const [prefDirty, setPrefDirty] = useState(false);
+
+  const fetchPreferences = useCallback(async () => {
+    const capturedSession = activeSessionRef.current;
+    setPrefsLoading(true);
+    setPrefsLoadError('');
+    try {
+      const { data } = await vehicleOwnerApi.getPreferences();
+      if (activeSessionRef.current !== capturedSession) return;
+      if (data?.preferences) {
+        setSavedPrefs(data.preferences);
+        setPrefDraft(data.preferences);
+        setPrefDirty(false);
+      }
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return;
+      setPrefsLoadError(
+        err?.response?.data?.message || 'Unable to load saved preferences from the server.'
+      );
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setPrefsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchProfile();
+    fetchPreferences();
+  }, [sessionId, fetchProfile, fetchPreferences]);
 
   const handleFieldChange = (field, value) => {
     setFormValues((prev) => ({ ...prev, [field]: value }));
     setProfileDirty(true);
+    setProfileSaveError('');
     setProfileErrors((prev) => ({ ...prev, [field]: '' }));
   };
 
-  const handleAvatarChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
-      setAvatarError('Unsupported image format. Please choose JPG, PNG, or WEBP.');
-      return;
-    }
-    if (file.size > MAX_AVATAR_BYTES) {
-      setAvatarError('Profile image must be 2 MB or smaller.');
-      return;
-    }
-    setAvatarError('');
-    const objectUrl = URL.createObjectURL(file);
-    updateProfilePreview({ avatar_url: objectUrl });
-    showToast('Profile image preview updated for this session.');
-  };
-
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
+    setProfileSaveError('');
     const nextErrors = {};
     if (!formValues.name.trim() || formValues.name.trim().length < 2) {
       nextErrors.name = 'Full name is required (at least 2 characters).';
@@ -125,41 +182,137 @@ export default function ProfileSettingsPage() {
       return;
     }
 
-    updateProfilePreview({
-      name: formValues.name.trim(),
-      phone: cleanPhone,
-      city: formValues.city.trim(),
-      district: formValues.district.trim(),
-      address: formValues.address.trim(),
-      postal_code: formValues.postal_code.trim(),
-    });
-    setProfileDirty(false);
-    showToast('Personal information preview updated (local demonstration state; Firestore persistence is Phase 06).');
+    const capturedSession = activeSessionRef.current;
+    setProfileSaving(true);
+    try {
+      const payload = {
+        name: formValues.name.trim(),
+        phone: cleanPhone || null,
+        city: formValues.city.trim() || null,
+        district: formValues.district.trim() || null,
+        address: formValues.address.trim() || null,
+        postal_code: formValues.postal_code.trim() || null,
+      };
+      const { data } = await vehicleOwnerApi.updateProfile(payload);
+      if (activeSessionRef.current !== capturedSession) return;
+      if (data?.profile) {
+        setSavedProfile(data.profile);
+        applyProfileToForm(data.profile);
+        syncDisplayProfile(data.profile);
+        showToast('Personal information saved.');
+      }
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return;
+      const serverErrors = err?.response?.data?.errors;
+      if (serverErrors && typeof serverErrors === 'object') {
+        const mapped = {};
+        Object.entries(serverErrors).forEach(([k, v]) => {
+          mapped[k] = Array.isArray(v) ? v[0] : String(v);
+        });
+        setProfileErrors(mapped);
+      }
+      setProfileSaveError(
+        err?.response?.data?.message || 'Unable to save profile changes. Please try again.'
+      );
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setProfileSaving(false);
+      }
+    }
   };
 
   const handleCancelProfile = () => {
-    setFormValues({
-      name: profilePreview.name || user?.name || '',
-      phone: profilePreview.phone || user?.phone || '',
-      city: profilePreview.city || user?.city || '',
-      district: profilePreview.district || user?.district || '',
-      address: profilePreview.address || user?.address || '',
-      postal_code: profilePreview.postal_code || user?.postal_code || '',
-    });
-    setProfileErrors({});
-    setProfileDirty(false);
+    if (savedProfile) {
+      applyProfileToForm(savedProfile);
+    } else {
+      setProfileErrors({});
+      setProfileDirty(false);
+    }
+    setProfileSaveError('');
   };
 
-  // --- Tab 2: Security (Change Password Interface) ---
+  const handleAvatarChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
+      setAvatarError('Unsupported image format. Please choose JPG, PNG, or WEBP.');
+      return;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      setAvatarError('Profile image must be 2 MB or smaller.');
+      return;
+    }
+
+    const capturedSession = activeSessionRef.current;
+    setAvatarError('');
+    setAvatarBusy(true);
+    try {
+      const formData = new FormData();
+      formData.append('avatar', file);
+      const { data } = await vehicleOwnerApi.uploadAvatar(formData);
+      if (activeSessionRef.current !== capturedSession) return;
+      if (data?.profile) {
+        setSavedProfile(data.profile);
+      }
+      setAvatarFromBlob(file);
+      showToast('Profile image uploaded securely.');
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return;
+      setAvatarError(
+        err?.response?.data?.message || 'Failed to upload profile image. Please try again.'
+      );
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setAvatarBusy(false);
+      }
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    const capturedSession = activeSessionRef.current;
+    setAvatarError('');
+    setAvatarBusy(true);
+    try {
+      const { data } = await vehicleOwnerApi.removeAvatar();
+      if (activeSessionRef.current !== capturedSession) return;
+      if (data?.profile) {
+        setSavedProfile(data.profile);
+      }
+      clearAvatarUrl();
+      showToast('Profile image removed.');
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return;
+      setAvatarError(
+        err?.response?.data?.message || 'Failed to remove profile image.'
+      );
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setAvatarBusy(false);
+      }
+    }
+  };
+
+  // --- Tab 2: Security (Genuine Firebase Change Password) ---
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwErrors, setPwErrors] = useState({});
-  const [pwPendingNotice, setPwPendingNotice] = useState('');
+  const [pwStatus, setPwStatus] = useState({ state: 'idle', message: '' });
 
-  const handlePasswordSubmit = (e) => {
+  useEffect(() => {
+    return () => {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    };
+  }, []);
+
+  const handlePasswordSubmit = async (e) => {
     e.preventDefault();
-    setPwPendingNotice('');
+    if (pwStatus.state === 'loading') return;
+    setPwStatus({ state: 'idle', message: '' });
+
     const nextErrors = {};
     if (!currentPassword) {
       nextErrors.currentPassword = 'Current password is required.';
@@ -181,45 +334,94 @@ export default function ProfileSettingsPage() {
     }
 
     setPwErrors({});
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setPwPendingNotice(
-      'Validation passed. Live password updates via Firebase Authentication reauthentication are pending Phase 06 security integration. Use Forgot Password below if you need to reset your password via email now.'
-    );
+    setPwStatus({ state: 'loading', message: '' });
+    try {
+      const result = await changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwStatus({
+        state: 'success',
+        message:
+          result?.warning ||
+          'Your password has been updated via Firebase Authentication.',
+      });
+    } catch (err) {
+      setPwStatus({
+        state: 'error',
+        message: err?.message || 'Unable to update password. Please verify your current password.',
+      });
+    }
   };
-
-  // --- Tab 3: Preferences ---
-  const [prefDraft, setPrefDraft] = useState(preferences);
-  const [prefDirty, setPrefDirty] = useState(false);
-
-  useEffect(() => {
-    setPrefDraft(preferences);
-    setPrefDirty(false);
-  }, [preferences]);
 
   const togglePref = (key) => {
     setPrefDraft((prev) => ({ ...prev, [key]: !prev[key] }));
     setPrefDirty(true);
+    setPrefsSaveError('');
   };
 
-  const handleSavePreferences = (e) => {
+  const handleSavePreferences = async (e) => {
     e.preventDefault();
-    updatePreferences(prefDraft);
-    setPrefDirty(false);
-    showToast('Notification & communication preferences saved in demonstration state.');
+    const capturedSession = activeSessionRef.current;
+    setPrefsSaving(true);
+    setPrefsSaveError('');
+    try {
+      const { data } = await vehicleOwnerApi.updatePreferences(prefDraft);
+      if (activeSessionRef.current !== capturedSession) return;
+      if (data?.preferences) {
+        setSavedPrefs(data.preferences);
+        setPrefDraft(data.preferences);
+        setPrefDirty(false);
+        showToast('Notification and communication preferences saved.');
+      }
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return;
+      setPrefsSaveError(
+        err?.response?.data?.message || 'Unable to save preferences. Please try again.'
+      );
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setPrefsSaving(false);
+      }
+    }
   };
 
-  const handleResetPreferences = () => {
-    resetPreferences();
-    setPrefDirty(false);
-    showToast('Preferences reset to defaults.');
+  const handleResetPreferences = async () => {
+    const capturedSession = activeSessionRef.current;
+    setPrefsSaving(true);
+    setPrefsSaveError('');
+    try {
+      const { data } = await vehicleOwnerApi.updatePreferences(DEFAULT_NOTIFICATION_PREFERENCES);
+      if (activeSessionRef.current !== capturedSession) return;
+      if (data?.preferences) {
+        setSavedPrefs(data.preferences);
+        setPrefDraft(data.preferences);
+        setPrefDirty(false);
+        showToast('Preferences reset to defaults and saved.');
+      }
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return;
+      setPrefsSaveError(
+        err?.response?.data?.message || 'Unable to reset preferences. Please try again.'
+      );
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setPrefsSaving(false);
+      }
+    }
   };
 
   const handleSecureLogout = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    clearAvatarUrl();
     logout();
     navigate('/vehicle-owner/login', { replace: true });
   };
+
+  const displayName = savedProfile?.name || authName;
+  const displayInitial = displayName.charAt(0).toUpperCase();
 
   return (
     <div className="vo-page">
@@ -259,10 +461,10 @@ export default function ProfileSettingsPage() {
               border: '2px solid rgba(255,255,255,0.25)',
             }}
           >
-            {profilePreview.avatar_url ? (
+            {avatarUrl ? (
               <img
-                src={profilePreview.avatar_url}
-                alt={`${displayName} avatar preview`}
+                src={avatarUrl}
+                alt={`${displayName} avatar`}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
               />
             ) : (
@@ -319,40 +521,38 @@ export default function ProfileSettingsPage() {
       {/* ================= TAB 1: PERSONAL INFORMATION ================= */}
       {activeTab === 'personal' && (
         <div className="vo-page" style={{ gap: '16px' }}>
-          <div className="vo-demo-banner" role="note">
-            <span>
-              <strong>Preview Notice:</strong> Your authenticated name, email, role, and verification
-              status come from Firebase Authentication. Profile edits and image uploads below are
-              temporary session previews until Phase 06 Firestore profile APIs are connected.
-            </span>
-            <span className="vo-badge vo-badge--blue">Frontend Preview</span>
-          </div>
+          {profileLoadError && (
+            <div className="vo-card" style={{ borderColor: '#fecaca', background: '#fef2f2', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span className="vo-error-text">{profileLoadError}</span>
+              <button type="button" className="vo-btn vo-btn--secondary vo-btn--sm" onClick={fetchProfile}>
+                Retry
+              </button>
+            </div>
+          )}
 
-          {/* Profile Image Preview */}
+          {/* Profile Image Management */}
           <div className="vo-card">
             <h3 style={{ margin: '0 0 8px', fontSize: '1rem', color: '#0f172a' }}>Profile Image</h3>
             <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: '#64748b' }}>
-              Preview a local profile picture (JPG, PNG, or WEBP, max 2 MB). Images are not uploaded
-              to external storage in Phase 05.5.
+              Upload a JPG, PNG, or WEBP image (max 2 MB). Stored in private authenticated server storage.
             </p>
             <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-              <label className="vo-btn vo-btn--secondary vo-btn--sm" style={{ cursor: 'pointer' }}>
-                {profilePreview.avatar_url ? 'Replace Image' : 'Select Profile Image'}
+              <label className="vo-btn vo-btn--secondary vo-btn--sm" style={{ cursor: avatarBusy ? 'not-allowed' : 'pointer' }}>
+                {avatarBusy ? 'Uploading...' : savedProfile?.has_avatar || avatarUrl ? 'Replace Image' : 'Select Profile Image'}
                 <input
                   type="file"
                   accept=".jpg,.jpeg,.png,.webp"
                   onChange={handleAvatarChange}
+                  disabled={avatarBusy}
                   style={{ display: 'none' }}
                 />
               </label>
-              {profilePreview.avatar_url && (
+              {(savedProfile?.has_avatar || avatarUrl) && (
                 <button
                   type="button"
                   className="vo-btn vo-btn--danger vo-btn--sm"
-                  onClick={() => {
-                    removeProfileAvatar();
-                    showToast('Profile image preview removed.');
-                  }}
+                  onClick={handleRemoveAvatar}
+                  disabled={avatarBusy}
                 >
                   Remove Image
                 </button>
@@ -365,8 +565,13 @@ export default function ProfileSettingsPage() {
           <form onSubmit={handleSaveProfile} className="vo-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a' }}>Personal Details</h3>
-              {profileDirty && <span className="vo-badge vo-badge--amber">Unsaved Preview Changes</span>}
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                {profileLoading && <span className="vo-badge vo-badge--blue">Loading...</span>}
+                {profileDirty && <span className="vo-badge vo-badge--amber">Unsaved Changes</span>}
+              </div>
             </div>
+
+            {profileSaveError && <div className="vo-error-text">{profileSaveError}</div>}
 
             <div className="vo-form-grid" style={{ gap: '12px' }}>
               <div className="vo-field">
@@ -376,6 +581,8 @@ export default function ProfileSettingsPage() {
                   className="vo-input"
                   value={formValues.name}
                   onChange={(e) => handleFieldChange('name', e.target.value)}
+                  disabled={profileLoading || profileSaving}
+                  maxLength={100}
                 />
                 {profileErrors.name && <span className="vo-error-text">{profileErrors.name}</span>}
               </div>
@@ -389,7 +596,7 @@ export default function ProfileSettingsPage() {
                   disabled
                 />
                 <span style={{ fontSize: '0.74rem', color: '#64748b' }}>
-                  Email changes require a verified Firebase security workflow (pending integration).
+                  Email changes require a verified Firebase security workflow.
                 </span>
               </div>
 
@@ -401,6 +608,7 @@ export default function ProfileSettingsPage() {
                   placeholder="0771234567 or +94771234567"
                   value={formValues.phone}
                   onChange={(e) => handleFieldChange('phone', e.target.value)}
+                  disabled={profileLoading || profileSaving}
                 />
                 {profileErrors.phone && <span className="vo-error-text">{profileErrors.phone}</span>}
               </div>
@@ -413,7 +621,10 @@ export default function ProfileSettingsPage() {
                   placeholder="e.g. Colombo"
                   value={formValues.city}
                   onChange={(e) => handleFieldChange('city', e.target.value)}
+                  disabled={profileLoading || profileSaving}
+                  maxLength={80}
                 />
+                {profileErrors.city && <span className="vo-error-text">{profileErrors.city}</span>}
               </div>
 
               <div className="vo-field">
@@ -424,7 +635,10 @@ export default function ProfileSettingsPage() {
                   placeholder="e.g. Colombo"
                   value={formValues.district}
                   onChange={(e) => handleFieldChange('district', e.target.value)}
+                  disabled={profileLoading || profileSaving}
+                  maxLength={80}
                 />
+                {profileErrors.district && <span className="vo-error-text">{profileErrors.district}</span>}
               </div>
 
               <div className="vo-field">
@@ -435,6 +649,7 @@ export default function ProfileSettingsPage() {
                   placeholder="e.g. 10100"
                   value={formValues.postal_code}
                   onChange={(e) => handleFieldChange('postal_code', e.target.value)}
+                  disabled={profileLoading || profileSaving}
                   maxLength={5}
                 />
                 {profileErrors.postal_code && <span className="vo-error-text">{profileErrors.postal_code}</span>}
@@ -449,7 +664,10 @@ export default function ProfileSettingsPage() {
                 placeholder="Street address"
                 value={formValues.address}
                 onChange={(e) => handleFieldChange('address', e.target.value)}
+                disabled={profileLoading || profileSaving}
+                maxLength={255}
               />
+              {profileErrors.address && <span className="vo-error-text">{profileErrors.address}</span>}
             </div>
 
             <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -457,12 +675,16 @@ export default function ProfileSettingsPage() {
                 type="button"
                 className="vo-btn vo-btn--secondary"
                 onClick={handleCancelProfile}
-                disabled={!profileDirty}
+                disabled={!profileDirty || profileSaving}
               >
                 Cancel
               </button>
-              <button type="submit" className="vo-btn vo-btn--primary">
-                Save Preview Changes
+              <button
+                type="submit"
+                className="vo-btn vo-btn--primary"
+                disabled={profileLoading || profileSaving}
+              >
+                {profileSaving ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </form>
@@ -472,7 +694,6 @@ export default function ProfileSettingsPage() {
       {/* ================= TAB 2: SECURITY ================= */}
       {activeTab === 'security' && (
         <div className="vo-page" style={{ gap: '16px' }}>
-          {/* Account Security Overview */}
           <div className="vo-card">
             <h3 style={{ margin: '0 0 12px', fontSize: '1rem', color: '#0f172a' }}>Account Security Overview</h3>
             <div className="vo-vehicle-specs">
@@ -505,27 +726,31 @@ export default function ProfileSettingsPage() {
             )}
           </div>
 
-          {/* Change Password Interface */}
           <form onSubmit={handlePasswordSubmit} className="vo-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a' }}>Change Password</h3>
             <p style={{ margin: 0, fontSize: '0.84rem', color: '#64748b' }}>
               Password policy: minimum 8 characters, at least one letter, and at least one number.
             </p>
 
-            {pwPendingNotice && (
+            {pwStatus.state === 'success' && (
               <div
                 style={{
-                  background: '#eff6ff',
-                  border: '1px solid #bfdbfe',
-                  color: '#1e40af',
+                  background: '#f0fdf4',
+                  border: '1px solid #bbf7d0',
+                  color: '#166534',
                   borderRadius: '10px',
                   padding: '10px 14px',
                   fontSize: '0.84rem',
-                  lineHeight: 1.5,
                 }}
                 role="status"
               >
-                {pwPendingNotice}
+                {pwStatus.message}
+              </div>
+            )}
+
+            {pwStatus.state === 'error' && (
+              <div className="vo-error-text" role="alert">
+                {pwStatus.message}
               </div>
             )}
 
@@ -578,24 +803,28 @@ export default function ProfileSettingsPage() {
                 <button
                   type="button"
                   className="vo-btn vo-btn--secondary"
+                  disabled={pwStatus.state === 'loading'}
                   onClick={() => {
                     setCurrentPassword('');
                     setNewPassword('');
                     setConfirmPassword('');
                     setPwErrors({});
-                    setPwPendingNotice('');
+                    setPwStatus({ state: 'idle', message: '' });
                   }}
                 >
                   Clear
                 </button>
-                <button type="submit" className="vo-btn vo-btn--primary">
-                  Change Password
+                <button
+                  type="submit"
+                  className="vo-btn vo-btn--primary"
+                  disabled={pwStatus.state === 'loading'}
+                >
+                  {pwStatus.state === 'loading' ? 'Updating...' : 'Change Password'}
                 </button>
               </div>
             </div>
           </form>
 
-          {/* Session Logout */}
           <div className="vo-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <div>
               <h3 style={{ margin: '0 0 4px', fontSize: '1rem', color: '#0f172a' }}>Sign Out</h3>
@@ -615,16 +844,29 @@ export default function ProfileSettingsPage() {
         <form onSubmit={handleSavePreferences} className="vo-page" style={{ gap: '16px' }}>
           <div className="vo-demo-banner" role="note">
             <span>
-              <strong>Notification &amp; Channel Previews:</strong> Preferences below are saved in
-              isolated session state. Live notification delivery will be integrated in Phase 18.
-              Essential account security notices cannot be disabled.
+              <strong>Notification Delivery Notice:</strong> Your preferences are saved persistently
+              to your account, while automated notification delivery will be activated in Phase 18.
+              Essential account verification and security emails cannot be disabled.
             </span>
             {prefDirty && <span className="vo-badge vo-badge--amber">Unsaved Changes</span>}
           </div>
 
-          {/* Notification Preferences */}
+          {prefsLoadError && (
+            <div className="vo-card" style={{ borderColor: '#fecaca', background: '#fef2f2', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span className="vo-error-text">{prefsLoadError}</span>
+              <button type="button" className="vo-btn vo-btn--secondary vo-btn--sm" onClick={fetchPreferences}>
+                Retry
+              </button>
+            </div>
+          )}
+
+          {prefsSaveError && <div className="vo-error-text">{prefsSaveError}</div>}
+
           <div className="vo-card">
-            <h3 style={{ margin: '0 0 12px', fontSize: '1rem', color: '#0f172a' }}>Notification Preferences</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontSize: '1rem', color: '#0f172a' }}>Notification Preferences</h3>
+              {prefsLoading && <span className="vo-badge vo-badge--blue">Loading...</span>}
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {[
                 { key: 'booking_updates', label: 'Service booking updates' },
@@ -652,6 +894,7 @@ export default function ProfileSettingsPage() {
                   <input
                     type="checkbox"
                     checked={Boolean(prefDraft[item.key])}
+                    disabled={prefsLoading || prefsSaving}
                     onChange={() => togglePref(item.key)}
                   />
                 </label>
@@ -659,9 +902,8 @@ export default function ProfileSettingsPage() {
             </div>
           </div>
 
-          {/* Communication Channels */}
           <div className="vo-card">
-            <h3 style={{ margin: '0 0 12px', fontSize: '1rem', color: '#0f172a' }}>Communication Channels (Preview)</h3>
+            <h3 style={{ margin: '0 0 12px', fontSize: '1rem', color: '#0f172a' }}>Communication Channels</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <label
                 style={{
@@ -680,6 +922,7 @@ export default function ProfileSettingsPage() {
                 <input
                   type="checkbox"
                   checked={Boolean(prefDraft.in_app_notifications)}
+                  disabled={prefsLoading || prefsSaving}
                   onChange={() => togglePref('in_app_notifications')}
                 />
               </label>
@@ -700,13 +943,13 @@ export default function ProfileSettingsPage() {
                 <input
                   type="checkbox"
                   checked={Boolean(prefDraft.email_updates)}
+                  disabled={prefsLoading || prefsSaving}
                   onChange={() => togglePref('email_updates')}
                 />
               </label>
             </div>
           </div>
 
-          {/* Default Vehicle & Legal Links */}
           <div className="vo-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
               <div>
@@ -742,12 +985,17 @@ export default function ProfileSettingsPage() {
             <button
               type="button"
               className="vo-btn vo-btn--secondary"
+              disabled={prefsLoading || prefsSaving}
               onClick={handleResetPreferences}
             >
               Reset to Defaults
             </button>
-            <button type="submit" className="vo-btn vo-btn--primary">
-              Save Preferences
+            <button
+              type="submit"
+              className="vo-btn vo-btn--primary"
+              disabled={prefsLoading || prefsSaving || (!prefDirty && JSON.stringify(prefDraft) === JSON.stringify(savedPrefs))}
+            >
+              {prefsSaving ? 'Saving...' : 'Save Preferences'}
             </button>
           </div>
         </form>

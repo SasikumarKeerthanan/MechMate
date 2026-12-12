@@ -135,7 +135,7 @@ export default function VehicleOwnerLayout() {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   const { user, logout } = useAuth();
-  const { isDemonstrationMode, notifications, profilePreview, markAllNotificationsRead, markNotificationRead } = useVehicleOwner();
+  const { isDemonstrationMode, notifications, profilePreview, avatarUrl, markAllNotificationsRead, markNotificationRead } = useVehicleOwner();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -355,9 +355,9 @@ export default function VehicleOwnerLayout() {
                 aria-label="Account menu"
               >
                 <span className="vo-profile-avatar" style={{ overflow: 'hidden' }}>
-                  {profilePreview?.avatar_url ? (
+                  {(avatarUrl || profilePreview?.avatar_url) ? (
                     <img
-                      src={profilePreview.avatar_url}
+                      src={avatarUrl || profilePreview.avatar_url}
                       alt={`${userName} avatar`}
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />

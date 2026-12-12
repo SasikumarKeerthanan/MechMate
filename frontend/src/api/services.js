@@ -141,4 +141,18 @@ export const garageApi = {
   getAnalytics: (params) => api.get('/garage/analytics', { params }),
 };
 
+// ── Vehicle Owner (Phase 06.2: Profile, Avatar & Preferences) ─────────────────
+export const vehicleOwnerApi = {
+  getProfile: () => api.get('/vehicle-owner/profile'),
+  updateProfile: (data) => api.patch('/vehicle-owner/profile', data),
+  uploadAvatar: (formData) =>
+    api.post('/vehicle-owner/profile/avatar', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  getAvatar: () => api.get('/vehicle-owner/profile/avatar', { responseType: 'blob' }),
+  removeAvatar: () => api.delete('/vehicle-owner/profile/avatar'),
+  getPreferences: () => api.get('/vehicle-owner/preferences'),
+  updatePreferences: (data) => api.patch('/vehicle-owner/preferences', data),
+};
+
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  POSTAL_CODE_REGEX,
   isDemoModeEnabled,
   isValidSriLankanPhone,
   isBookingCancellable,
@@ -130,4 +131,12 @@ test('VO-13: Date range filter handles inclusive bounds and invalid dates safely
   assert.equal(isWithinDateRange('2026-12-11', '2026-12-01', '2026-12-10'), false);
   assert.equal(isWithinDateRange('', '2026-12-01', '2026-12-10'), false);
   assert.equal(isWithinDateRange('invalid', '2026-12-01', '2026-12-10'), false);
+});
+
+test('Phase 06.2: Sri Lankan 5-digit postal code preserves leading zeros and rejects invalid values', () => {
+  assert.equal(POSTAL_CODE_REGEX.test('00100'), true);
+  assert.equal(POSTAL_CODE_REGEX.test('10100'), true);
+  assert.equal(POSTAL_CODE_REGEX.test('1010'), false);
+  assert.equal(POSTAL_CODE_REGEX.test('101000'), false);
+  assert.equal(POSTAL_CODE_REGEX.test('1010A'), false);
 });

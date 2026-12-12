@@ -67,11 +67,21 @@
 | VO-38 | Notification destination routing | Verified by source inspection | `DEMO_NOTIFICATIONS` targets specific tab/record links; `VehicleOwnerLayout.jsx` marks read, navigates, and closes on `Escape` | Phase 05.6 |
 | VO-39 | Cross-page inquiry actions | Verified by source inspection | Prepopulates provider, part/booking/request, and vehicle without auto-submitting; warns on missing IDs | Phase 05.6 |
 | VO-40 | Attachment lifecycle | Verified by source inspection | `NewInquiryModal.jsx` & `NewSupportTicketModal.jsx` validate JPG/PNG/WEBP/PDF ≤ 2 MB, store metadata only, no `localStorage` or external upload | Phase 05.6 |
-| VO-41 | Genuine authenticated password change | Deferred to a later phase | Frontend validation implemented; Firebase reauthentication update pending | Phase 06 |
-| VO-42 | Persistent profile and preferences | Deferred to a later phase | Temporary session preview only | Phase 06 |
+| VO-41 | Genuine authenticated password change | Partially resolved | Client-side Firebase `reauthenticateWithCredential` + `updatePassword` + token-refresh separation implemented in `AuthContext.jsx` & `ProfileSettingsPage.jsx`; live Firebase account test pending; cross-device session revocation deferred to Phase 19 | Phase 06.2 / Phase 19 |
+| VO-42 | Persistent profile and preferences | Partially resolved | Backend `users` profile, transactional private avatar, & `users.preferences` APIs implemented & isolated-tested; live Firestore verification pending | Phase 06.2 / Manual QA |
 | VO-43 | Actual inquiries and support tickets | Deferred to a later phase | Demonstration session state only | Phase 06 / 18 |
 | VO-44 | Actual notification delivery | Deferred to a later phase | Real notification generation pending | Phase 18 |
 | VO-45 | Messages & Profile browser test | Pending manual verification | Live browser execution pending | Manual QA |
+| VO-46 | Trusted profile document resolution | Passed automated testing | `FirebaseVehicleOwnerProfileService::resolveUserDocument` queries exact `user_doc_id` with zero fallback and rejects UID/ID mismatches (`403`/`404`), verified in `FirebaseVehicleOwnerProfileServiceTest` | Phase 06.2 |
+| VO-47 | Concurrent avatar replacement & removal | Passed automated testing | `updateAvatarMetadata` & `clearAvatarMetadata` use Firestore `runTransaction` with no FS side effects inside callbacks; definitive `4xx` cleans up new file while ambiguous `503` avoids deleting potentially committed files | Phase 06.2 / Phase 20 |
+| VO-48 | Avatar path ownership & validation | Passed automated testing | `isSafeOwnerAvatarPath` + `is_link` check + MIME/dimension/`getimagesize` validation; malicious cross-owner metadata paths tested in `VehicleOwnerProfileTest` | Phase 06.2 |
+| VO-49 | Password change flow & token refresh | Verified by source inspection | `AuthContext::changePassword` verifies same UID across reauth, separates `updatePassword` success from `getIdToken(true)` failure; cross-device revocation pending Phase 19 | Phase 06.2 / Phase 19 |
+| VO-50 | Persistent preference reset | Passed automated testing | `Reset to Defaults` persists 8 booleans via `PATCH /api/vehicle-owner/preferences`; `GET` does not write; tested in `VehicleOwnerProfileTest` & `FirebaseVehicleOwnerProfileServiceTest` | Phase 06.2 |
+| VO-51 | Demonstration mode separation | Verified by source inspection | `ProfileSettingsPage.jsx` uses genuine APIs only without silent fallback; `DEV && VITE_ENABLE_VO_DEMO === 'true'` preserved | Phase 06.2 |
+| VO-52 | Profile & header synchronisation | Verified by source inspection | `syncDisplayProfile` updates safe display fields only; `VehicleOwnerContext` + `ProfileSettingsPage` guard async responses by `sessionKey` | Phase 06.2 |
+| VO-53 | Isolated test coverage review | Passed automated testing | Service-level (`FirebaseVehicleOwnerProfileServiceTest`) & controller-level (`VehicleOwnerProfileTest`) suites verify auth, validation, transactions, and path boundaries | Phase 06.2 |
+| VO-54 | Local avatar storage cross-machine limitation | Deferred to a later phase | Private local files (`storage/app/private/vehicle-owner-avatars`) are not shared across machines; fallback avatar renders if 404; cloud object storage deferred to Phase 20 | Phase 20 |
+| VO-55 | Cross-device session revocation after password change | Deferred to a later phase | Firebase refresh-token revocation across other devices requires Admin SDK `revokeRefreshTokens` workflow | Phase 19 |
 
 ## 4. Pending Manual Browser Verification Checklist
 

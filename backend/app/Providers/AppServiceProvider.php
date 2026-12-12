@@ -12,6 +12,7 @@ use App\Services\Contracts\ReviewServiceInterface;
 use App\Services\Contracts\ServiceCentreServiceInterface;
 use App\Services\Contracts\ShopOwnerServiceInterface;
 use App\Services\Contracts\UserServiceInterface;
+use App\Services\Contracts\VehicleOwnerProfileServiceInterface;
 use App\Services\Firebase\FirebaseAuthService;
 use App\Services\Firebase\FirebaseCategoryService;
 use App\Services\Firebase\FirebaseDiagnosisService;
@@ -22,6 +23,7 @@ use App\Services\Firebase\FirebaseReviewService;
 use App\Services\Firebase\FirebaseServiceCentreService;
 use App\Services\Firebase\FirebaseShopOwnerService;
 use App\Services\Firebase\FirebaseUserService;
+use App\Services\Firebase\FirebaseVehicleOwnerProfileService;
 use App\Services\Mock\MockAdminAuthService;
 use App\Services\Mock\MockCategoryService;
 use App\Services\Mock\MockDiagnosisService;
@@ -60,6 +62,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ReportServiceInterface::class,          FirebaseReportService::class);
         $this->app->bind(ShopOwnerServiceInterface::class,       FirebaseShopOwnerService::class);
         $this->app->bind(ServiceCentreServiceInterface::class,   FirebaseServiceCentreService::class);
+        $this->app->bind(VehicleOwnerProfileServiceInterface::class, FirebaseVehicleOwnerProfileService::class);
     }
 
     /**
