@@ -5,7 +5,12 @@ import {
   validateSupportTicketCreate,
 } from '../../utils/mechanicValidation';
 
-export default function CreateSupportTicketModal({ isOpen, onClose, onConfirm }) {
+export default function CreateSupportTicketModal({
+  isOpen,
+  isDemonstrationMode = false,
+  onClose,
+  onConfirm,
+}) {
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState(MECHANIC_SUPPORT_CATEGORIES[0]);
   const [priority, setPriority] = useState('Medium');
@@ -34,7 +39,7 @@ export default function CreateSupportTicketModal({ isOpen, onClose, onConfirm })
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (submitting) return;
     const check = validateSupportTicketCreate({ subject, category, priority, description });
@@ -45,7 +50,7 @@ export default function CreateSupportTicketModal({ isOpen, onClose, onConfirm })
 
     setSubmitting(true);
     setError('');
-    const res = onConfirm({ subject, category, priority, description });
+    const res = await onConfirm({ subject, category, priority, description });
     if (res?.error) {
       setError(res.error);
       setSubmitting(false);
@@ -65,10 +70,12 @@ export default function CreateSupportTicketModal({ isOpen, onClose, onConfirm })
         <div className="mc-modal-head">
           <div>
             <h2 id="mc-create-tkt-title" className="mc-modal-title">
-              Create Support Ticket (Demo)
+              {isDemonstrationMode ? 'Create Support Ticket (Demo)' : 'Create Support Ticket'}
             </h2>
             <span className="mc-list-sub">
-              Account-scoped demonstration ticket — no Firestore writes occur.
+              {isDemonstrationMode
+                ? 'Account-scoped demonstration ticket — no Firestore writes occur.'
+                : 'Submit a support inquiry to the MechMate team.'}
             </span>
           </div>
           <button
@@ -165,8 +172,9 @@ export default function CreateSupportTicketModal({ isOpen, onClose, onConfirm })
             </div>
 
             <div className="mc-alert mc-alert--warn">
-              File attachments are not supported in Phase 07.5. Submitting creates a local
-              demonstration ticket with status Open and does not fabricate an Administrator reply.
+              {isDemonstrationMode
+                ? 'File attachments are not supported in Phase 07.5. Submitting creates a local demonstration ticket with status Open and does not fabricate an Administrator reply.'
+                : 'File attachments are not supported. Submitting creates a genuine support ticket with status Open.'}
             </div>
           </div>
 
@@ -180,7 +188,11 @@ export default function CreateSupportTicketModal({ isOpen, onClose, onConfirm })
               Cancel
             </button>
             <button type="submit" className="mc-btn mc-btn--primary" disabled={submitting}>
-              {submitting ? 'Submitting...' : 'Submit Ticket (Demo)'}
+              {submitting
+                ? 'Submitting...'
+                : isDemonstrationMode
+                  ? 'Submit Ticket (Demo)'
+                  : 'Submit Ticket'}
             </button>
           </div>
         </form>

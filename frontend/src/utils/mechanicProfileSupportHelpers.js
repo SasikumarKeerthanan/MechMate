@@ -879,3 +879,257 @@ export function normalizeMechanicAvailabilityResponse(apiAvail) {
     restriction_reason: apiAvail.restriction_reason || null,
   };
 }
+
+export function normalizeSupportTicketMessage(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').trim();
+  const message = String(raw.message ?? raw.text ?? '').trim();
+  if (!id || !message) return null;
+  return {
+    id,
+    sender_role: String(raw.sender_role || 'Mechanic'),
+    sender_name: String(raw.sender_name || raw.sender_role || 'Mechanic'),
+    message,
+    created_at: raw.created_at || null,
+    updated_at: raw.updated_at || null,
+  };
+}
+
+export function normalizeSupportTicketPayload(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || raw.doc_id || '').trim();
+  if (!id) return null;
+  const status = normalizeSupportTicketStatus(raw.status);
+  const messages = Array.isArray(raw.messages)
+    ? raw.messages.map(normalizeSupportTicketMessage).filter(Boolean)
+    : [];
+  const description = String(raw.description ?? raw.message ?? '');
+
+  return {
+    ...raw,
+    id,
+    reference_no: String(raw.reference_no || raw.ticket_reference || id),
+    subject: String(raw.subject || ''),
+    category: String(raw.category || 'Other'),
+    priority: String(raw.priority || 'Medium'),
+    description,
+    message: description,
+    status,
+    can_reply: typeof raw.can_reply === 'boolean'
+      ? raw.can_reply
+      : ['open', 'in_progress', 'awaiting_response'].includes(status),
+    can_close: typeof raw.can_close === 'boolean'
+      ? raw.can_close
+      : ['open', 'in_progress', 'awaiting_response', 'resolved'].includes(status),
+    messages,
+    messages_has_more: Boolean(raw.messages_has_more),
+    created_at: raw.created_at || null,
+    updated_at: raw.updated_at || null,
+    resolved_at: raw.resolved_at || null,
+    closed_at: raw.closed_at || null,
+  };
+}
+
+export function normalizeSupportTicketSummaryResponse(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      total_tickets: null,
+      open_tickets: null,
+      in_progress_tickets: null,
+      awaiting_response_tickets: null,
+      in_progress_grouped: null,
+      resolved_tickets: null,
+      closed_tickets: null,
+      total_available: false,
+      is_truncated: false,
+    };
+  }
+  const isTruncated = Boolean(raw.is_truncated);
+  const totalAvailable = Boolean(raw.total_available) && !isTruncated;
+  if (!totalAvailable) {
+    return {
+      total_tickets: null,
+      open_tickets: null,
+      in_progress_tickets: null,
+      awaiting_response_tickets: null,
+      in_progress_grouped: null,
+      resolved_tickets: null,
+      closed_tickets: null,
+      total_available: false,
+      is_truncated: isTruncated,
+    };
+  }
+  const inProgress = typeof raw.in_progress_tickets === 'number' ? raw.in_progress_tickets : 0;
+  const awaiting = typeof raw.awaiting_response_tickets === 'number' ? raw.awaiting_response_tickets : 0;
+  return {
+    total_tickets: typeof raw.total_tickets === 'number' ? raw.total_tickets : 0,
+    open_tickets: typeof raw.open_tickets === 'number' ? raw.open_tickets : 0,
+    in_progress_tickets: inProgress,
+    awaiting_response_tickets: awaiting,
+    in_progress_grouped: typeof raw.in_progress_grouped === 'number' ? raw.in_progress_grouped : inProgress + awaiting,
+    resolved_tickets: typeof raw.resolved_tickets === 'number' ? raw.resolved_tickets : 0,
+    closed_tickets: typeof raw.closed_tickets === 'number' ? raw.closed_tickets : 0,
+    total_available: true,
+    is_truncated: false,
+  };
+}
+
+export function normalizeSupportTicketsApiResponse(data) {
+  if (!data || typeof data !== 'object') {
+    return {
+      tickets: [],
+      total: null,
+      total_available: false,
+      is_truncated: false,
+      has_more: false,
+      next_cursor: null,
+      summary: normalizeSupportTicketSummaryResponse(null),
+    };
+  }
+  const tickets = Array.isArray(data.tickets)
+    ? data.tickets.map(normalizeSupportTicketPayload).filter(Boolean)
+    : [];
+  const summary = normalizeSupportTicketSummaryResponse(data.summary);
+  const isTruncated = Boolean(data.is_truncated) || summary.is_truncated;
+  const totalAvailable = Boolean(data.total_available) && !isTruncated;
+
+  return {
+    tickets,
+    total: totalAvailable && typeof data.total === 'number' ? data.total : null,
+    total_available: totalAvailable,
+    is_truncated: isTruncated,
+    has_more: Boolean(data.has_more),
+    next_cursor: data.next_cursor || null,
+    summary,
+  };
+}
+
+export function buildSupportTicketCreatePayload(input = {}) {
+  const check = validateSupportTicketCreate(input);
+  if (!check.valid) {
+    return { valid: false, payload: null, error: check.error };
+  }
+  return { valid: true, payload: check.cleaned, error: null };
+}
+
+export function buildSupportTicketReplyPayload(message) {
+  const check = validateTicketReplyPayload(message);
+  if (!check.valid) {
+    return { valid: false, payload: null, error: check.error };
+  }
+  return { valid: true, payload: { message: check.text }, error: null };
+}
+
+export function normalizeMechanicDashboardResponse(rawDashboard) {
+  if (!rawDashboard || typeof rawDashboard !== 'object') {
+    return null;
+  }
+  const active = rawDashboard.active_jobs || {};
+  const history = rawDashboard.job_history || {};
+  const rating = rawDashboard.rating_summary || {};
+  const support = rawDashboard.support_summary || {};
+  const reqs = rawDashboard.assistance_requests || {};
+
+  const activeTotalAvailable = Boolean(active.total_available) && !active.is_truncated;
+  const historyTotalAvailable = Boolean(history.total_available) && !history.is_truncated;
+  const ratingTotalAvailable = Boolean(rating.total_available) && !rating.is_truncated;
+  const supportTotalAvailable = Boolean(support.total_available) && !support.is_truncated;
+
+  return {
+    profile: rawDashboard.profile || { available: false },
+    availability: rawDashboard.availability || { available: false, status: null, is_configured: false },
+    assistance_requests: {
+      available: Boolean(reqs.available),
+      visibility_available: Boolean(reqs.visibility_available),
+      new_requests_count: reqs.visibility_available && typeof reqs.new_requests_count === 'number'
+        ? reqs.new_requests_count
+        : null,
+      reason: reqs.reason || 'Pending request discovery is scheduled for Phase 17.',
+    },
+    active_jobs: {
+      available: Boolean(active.available),
+      active_jobs_count: activeTotalAvailable && typeof active.active_jobs_count === 'number'
+        ? active.active_jobs_count
+        : null,
+      total_available: activeTotalAvailable,
+      has_multiple_active_jobs: Boolean(active.has_multiple_active_jobs),
+      is_truncated: Boolean(active.is_truncated),
+      preview: Array.isArray(active.preview) ? active.preview : [],
+    },
+    job_history: {
+      available: Boolean(history.available),
+      completed_jobs_count: historyTotalAvailable && typeof history.completed_jobs_count === 'number'
+        ? history.completed_jobs_count
+        : null,
+      cancelled_jobs_count: historyTotalAvailable && typeof history.cancelled_jobs_count === 'number'
+        ? history.cancelled_jobs_count
+        : null,
+      total_available: historyTotalAvailable,
+      is_truncated: Boolean(history.is_truncated),
+    },
+    rating_summary: {
+      available: Boolean(rating.available),
+      total_reviews: ratingTotalAvailable && typeof rating.total_reviews === 'number'
+        ? rating.total_reviews
+        : null,
+      average_rating: ratingTotalAvailable && typeof rating.average_rating === 'number'
+        ? Math.round(rating.average_rating * 10) / 10
+        : null,
+      rating_distribution: ratingTotalAvailable ? rating.rating_distribution || null : null,
+      total_available: ratingTotalAvailable,
+      is_truncated: Boolean(rating.is_truncated),
+    },
+    support_summary: {
+      available: Boolean(support.available),
+      total_tickets: supportTotalAvailable && typeof support.total_tickets === 'number'
+        ? support.total_tickets
+        : null,
+      open_tickets: supportTotalAvailable && typeof support.open_tickets === 'number'
+        ? support.open_tickets
+        : null,
+      total_available: supportTotalAvailable,
+      is_truncated: Boolean(support.is_truncated),
+    },
+    capabilities: rawDashboard.capabilities || {
+      pending_requests_dispatch: false,
+      live_tracking: false,
+      maps_integration: false,
+      notifications: false,
+    },
+  };
+}
+
+export function normalizeMechanicRecentActivitiesResponse(data) {
+  if (!data || typeof data !== 'object') {
+    return {
+      activities: [],
+      total_returned: 0,
+      is_complete: false,
+      incomplete_sources: ['dashboard'],
+    };
+  }
+  const activities = Array.isArray(data.activities)
+    ? data.activities
+        .filter((a) => a && typeof a === 'object' && a.event_id && a.occurred_at)
+        .map((a) => ({
+          event_id: String(a.event_id),
+          event_type: String(a.event_type || 'activity'),
+          title: String(a.title || 'Mechanic Activity'),
+          description: String(a.description || ''),
+          status: String(a.status || ''),
+          occurred_at: String(a.occurred_at),
+          resource_type: String(a.resource_type || ''),
+          resource_id: String(a.resource_id || ''),
+          target_path: typeof a.target_path === 'string' && a.target_path.startsWith('/mechanic/')
+            ? a.target_path
+            : '/mechanic/dashboard',
+        }))
+    : [];
+
+  return {
+    activities,
+    total_returned: activities.length,
+    is_complete: Boolean(data.is_complete),
+    incomplete_sources: Array.isArray(data.incomplete_sources) ? data.incomplete_sources : [],
+  };
+}

@@ -351,7 +351,7 @@ class FirebaseMechanicReviewService implements MechanicReviewServiceInterface
 
             $revOwnerUid = isset($record['owner_uid']) ? trim((string) $record['owner_uid']) : '';
             $actOwnerUid = isset($actData['owner_uid']) ? trim((string) $actData['owner_uid']) : '';
-            if ($revOwnerUid !== '' && $actOwnerUid !== '' && $revOwnerUid !== $actOwnerUid) {
+            if ($actOwnerUid !== '' && ($revOwnerUid === '' || $revOwnerUid !== $actOwnerUid)) {
                 return ['eligible' => false, 'can_reply' => false, 'job_reference' => null];
             }
 

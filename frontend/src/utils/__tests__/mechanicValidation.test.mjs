@@ -62,6 +62,13 @@ import {
   normalizeMechanicReviewSummaryResponse,
   normalizeMechanicReviewsApiResponse,
   buildMechanicReviewReplyPayload,
+  normalizeSupportTicketPayload,
+  normalizeSupportTicketSummaryResponse,
+  normalizeSupportTicketsApiResponse,
+  buildSupportTicketCreatePayload,
+  buildSupportTicketReplyPayload,
+  normalizeMechanicDashboardResponse,
+  normalizeMechanicRecentActivitiesResponse,
 } from '../mechanicValidation.js';
 
 test('Phase 07.1: Mechanic demonstration mode requires both DEV and VITE_ENABLE_MECHANIC_DEMO=true', () => {
@@ -1108,4 +1115,83 @@ test('Phase 08.6: review normalization, summary truncation, and reply payload al
   assert.deepEqual(buildMechanicReviewReplyPayload('  Thank you for choosing us!  ').payload, {
     reply: 'Thank you for choosing us!',
   });
+});
+
+test('Phase 08.7: support ticket normalization, summary truncation, and payload allowlisting', () => {
+  const tkt = normalizeSupportTicketPayload({
+    id: 'tkt-1',
+    subject: 'Payout query',
+    category: 'Account & Verification',
+    priority: 'Medium',
+    description: 'Need help with payout.',
+    status: 'resolved',
+    messages: [{ id: 'm1', sender_role: 'Support Staff', message: 'Resolved now.' }],
+  });
+  assert.equal(tkt.status, 'resolved');
+  assert.equal(tkt.can_reply, false);
+  assert.equal(tkt.can_close, true);
+  assert.equal(tkt.messages.length, 1);
+
+  const trunc = normalizeSupportTicketsApiResponse({
+    tickets: [tkt],
+    total: 1,
+    total_available: false,
+    is_truncated: true,
+    summary: { total_tickets: 1, open_tickets: 0, total_available: false, is_truncated: true },
+  });
+  assert.equal(trunc.total, null);
+  assert.equal(trunc.summary.total_tickets, null);
+  assert.equal(trunc.summary.total_available, false);
+
+  assert.equal(
+    buildSupportTicketCreatePayload({
+      subject: 'App issue',
+      category: 'Technical Issue',
+      priority: 'High',
+      description: 'Detailed issue description here.',
+    }).valid,
+    true
+  );
+  assert.equal(buildSupportTicketReplyPayload('   ').valid, false);
+  assert.deepEqual(buildSupportTicketReplyPayload('  Follow up message  ').payload, {
+    message: 'Follow up message',
+  });
+});
+
+test('Phase 08.8: dashboard and recent activities normalization preserves unavailable vs zero and safe paths', () => {
+  const dash = normalizeMechanicDashboardResponse({
+    assistance_requests: { available: true, visibility_available: false, new_requests_count: 5 },
+    active_jobs: { available: true, active_jobs_count: 0, total_available: true, is_truncated: false },
+    job_history: { available: true, completed_jobs_count: 3, cancelled_jobs_count: 0, total_available: false, is_truncated: true },
+    rating_summary: { available: true, total_reviews: 0, average_rating: null, total_available: true, is_truncated: false },
+  });
+  assert.equal(dash.assistance_requests.new_requests_count, null);
+  assert.equal(dash.active_jobs.active_jobs_count, 0);
+  assert.equal(dash.job_history.completed_jobs_count, null);
+  assert.equal(dash.rating_summary.total_reviews, 0);
+  assert.equal(dash.rating_summary.average_rating, null);
+
+  const feed = normalizeMechanicRecentActivitiesResponse({
+    activities: [
+      {
+        event_id: 'active_1',
+        event_type: 'active_job',
+        title: 'Active Job EM-1',
+        occurred_at: '2026-12-12T10:00:00Z',
+        target_path: 'https://evil.example.com',
+      },
+      {
+        event_id: 'ticket_1',
+        event_type: 'support_ticket',
+        title: 'Support Ticket MC-TKT-1',
+        occurred_at: '2026-12-12T09:00:00Z',
+        target_path: '/mechanic/help-support?tab=tickets&ticketId=tkt-1',
+      },
+    ],
+    is_complete: true,
+    incomplete_sources: [],
+  });
+  assert.equal(feed.activities.length, 2);
+  assert.equal(feed.activities[0].target_path, '/mechanic/dashboard');
+  assert.equal(feed.activities[1].target_path, '/mechanic/help-support?tab=tickets&ticketId=tkt-1');
 });

@@ -236,6 +236,14 @@ export const mechanicApi = {
   getReviewSummary: (config = {}) => api.get('/mechanic/reviews/summary', config),
   getReview: (id, config = {}) => api.get(`/mechanic/reviews/${encodeURIComponent(id)}`, config),
   submitReviewReply: (id, payload, config = {}) => api.post(`/mechanic/reviews/${encodeURIComponent(id)}/reply`, payload, config),
+  getSupportTickets: (params = {}, config = {}) => api.get('/mechanic/support-tickets', { params, ...config }),
+  getSupportTicketSummary: (config = {}) => api.get('/mechanic/support-tickets/summary', config),
+  getSupportTicket: (id, params = {}, config = {}) => api.get(`/mechanic/support-tickets/${encodeURIComponent(id)}`, { params, ...config }),
+  createSupportTicket: (payload, config = {}) => api.post('/mechanic/support-tickets', payload, config),
+  replyToSupportTicket: (id, payload, config = {}) => api.post(`/mechanic/support-tickets/${encodeURIComponent(id)}/reply`, payload, config),
+  closeSupportTicket: (id, config = {}) => api.patch(`/mechanic/support-tickets/${encodeURIComponent(id)}/close`, {}, config),
+  getDashboard: (config = {}) => api.get('/mechanic/dashboard', config),
+  getDashboardRecentActivities: (params = {}, config = {}) => api.get('/mechanic/dashboard/recent-activities', { params, ...config }),
 };
 
 

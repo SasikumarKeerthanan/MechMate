@@ -25,11 +25,20 @@ export default function MechanicDashboard() {
     cancelledJobs,
     reviews,
     stats,
+    dashboardSummary,
+    dashboardLoading,
+    dashboardError,
+    dashboardRecentActivities,
+    recentActivitiesLoading,
+    recentActivitiesError,
+    refreshDashboardData,
   } = useMechanic();
 
   const [availabilityWarning, setAvailabilityWarning] = useState('');
   const firstName = (personalProfile?.full_name || user?.name || 'Mechanic').split(' ')[0];
-  const currentActiveJob = activeJobs[0] || null;
+  const currentActiveJob = isDemonstrationMode
+    ? activeJobs[0] || null
+    : dashboardSummary?.active_jobs?.preview?.[0] || activeJobs[0] || null;
   const publishedReviews = reviews.filter(
     (r) => String(r?.status || '').toLowerCase() === 'published' && !r?.flagged
   );
@@ -87,10 +96,24 @@ export default function MechanicDashboard() {
       ) : (
         <div className="mc-demo-banner" role="note">
           <span>
-            <strong>Mechanic Portal Preview:</strong> Mechanic backend APIs and live dispatch are
-            scheduled for Phase 08 and Phase 17.
+            <strong>Mechanic Portal:</strong> Profile, availability, active jobs, job history,
+            customer reviews, and support tickets are connected to Firestore. Live dispatch &amp;
+            notifications remain scheduled for Phases 17–18.
           </span>
-          <span className="mc-badge mc-badge--slate">Backend Pending Phase 08</span>
+          <button
+            type="button"
+            className="mc-btn mc-btn--secondary mc-btn--sm"
+            disabled={dashboardLoading || recentActivitiesLoading}
+            onClick={() => refreshDashboardData()}
+          >
+            {dashboardLoading || recentActivitiesLoading ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
+      )}
+
+      {!isDemonstrationMode && dashboardError && (
+        <div className="mc-alert mc-alert--warn" role="alert">
+          {dashboardError}
         </div>
       )}
 
@@ -247,7 +270,8 @@ export default function MechanicDashboard() {
           <div className="mc-card-body">
             {!isDemonstrationMode ? (
               <div className="mc-empty-state">
-                Live assistance request retrieval will be integrated in Phase 08 and Phase 17.
+                {dashboardSummary?.assistance_requests?.reason ||
+                  'Pending assistance request discovery and dispatch matching are scheduled for Phase 17.'}
               </div>
             ) : assistanceRequests.length === 0 ? (
               <div className="mc-empty-state">No new demonstration assistance requests.</div>
@@ -299,12 +323,10 @@ export default function MechanicDashboard() {
             </Link>
           </div>
           <div className="mc-card-body">
-            {!isDemonstrationMode ? (
-              <div className="mc-empty-state">
-                Active job assignment and repair tracking will be integrated in Phase 08 and Phase 17.
-              </div>
+            {!isDemonstrationMode && dashboardLoading && !currentActiveJob ? (
+              <div className="mc-empty-state">Loading active job preview...</div>
             ) : !currentActiveJob ? (
-              <div className="mc-empty-state">No active demonstration job currently assigned.</div>
+              <div className="mc-empty-state">No active job currently assigned.</div>
             ) : (
               <div className="mc-list">
                 <div className="mc-list-item" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
@@ -318,9 +340,14 @@ export default function MechanicDashboard() {
                     </span>
                   </div>
                   <div className="mc-list-sub">
-                    Customer: {currentActiveJob.customer_display_name} &bull; {currentActiveJob.location_summary}
+                    {currentActiveJob.breakdown_category || 'General'} &bull;{' '}
+                    {currentActiveJob.location_summary || 'Location unavailable'}
                   </div>
-                  <div className="mc-list-sub">{currentActiveJob.breakdown_description}</div>
+                  {!isDemonstrationMode && dashboardSummary?.active_jobs?.has_multiple_active_jobs && (
+                    <div className="mc-list-sub" style={{ color: '#1d4ed8' }}>
+                      Multiple active jobs are assigned. Open Active Jobs to switch between them.
+                    </div>
+                  )}
                   <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '4px' }}>
                     Latest update:{' '}
                     {formatAsiaColomboDateTime(
@@ -347,9 +374,37 @@ export default function MechanicDashboard() {
           </div>
           <div className="mc-card-body">
             {!isDemonstrationMode ? (
-              <div className="mc-empty-state">
-                Recent job activity will appear once Mechanic backend APIs are connected.
-              </div>
+              recentActivitiesLoading && dashboardRecentActivities.activities.length === 0 ? (
+                <div className="mc-empty-state">Loading recent activities...</div>
+              ) : recentActivitiesError ? (
+                <div className="mc-alert mc-alert--warn" role="alert">
+                  {recentActivitiesError}
+                </div>
+              ) : dashboardRecentActivities.activities.length === 0 ? (
+                <div className="mc-empty-state">No recent recorded activity found.</div>
+              ) : (
+                <div className="mc-list">
+                  {dashboardRecentActivities.activities.map((act) => (
+                    <div key={act.event_id} className="mc-list-item">
+                      <div>
+                        <Link to={act.target_path} className="mc-list-title" style={{ textDecoration: 'none' }}>
+                          {act.title}
+                        </Link>
+                        <div className="mc-list-sub">
+                          {act.description ? `${act.description} • ` : ''}
+                          {formatAsiaColomboDateTime(act.occurred_at)}
+                        </div>
+                      </div>
+                      <span className="mc-badge mc-badge--slate">{act.status}</span>
+                    </div>
+                  ))}
+                  {!dashboardRecentActivities.is_complete && (
+                    <div className="mc-list-sub">
+                      Some activity sources were truncated or unavailable.
+                    </div>
+                  )}
+                </div>
+              )
             ) : recentJobActivities.length === 0 ? (
               <div className="mc-empty-state">No recent demonstration activity recorded.</div>
             ) : (
@@ -381,9 +436,24 @@ export default function MechanicDashboard() {
           </div>
           <div className="mc-card-body">
             {!isDemonstrationMode ? (
-              <div className="mc-empty-state">
-                Customer ratings and reviews will be loaded from Firestore in Phase 08.
-              </div>
+              !stats.ratingSummary.total_available ? (
+                <div className="mc-empty-state">
+                  Customer rating statistics are currently unavailable.
+                </div>
+              ) : stats.ratingSummary.review_count === 0 ? (
+                <div className="mc-empty-state">Not Rated — No eligible published reviews yet.</div>
+              ) : (
+                <div className="mc-list">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: '1.15rem', color: '#0f172a' }}>
+                      {ratingDisplay}
+                    </strong>
+                    <span className="mc-badge mc-badge--green">
+                      {stats.ratingSummary.review_count} Published Review(s)
+                    </span>
+                  </div>
+                </div>
+              )
             ) : publishedReviews.length === 0 ? (
               <div className="mc-empty-state">Not Rated — No published demonstration reviews yet.</div>
             ) : (

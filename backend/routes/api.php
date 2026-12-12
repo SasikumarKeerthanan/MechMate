@@ -272,4 +272,16 @@ Route::prefix('mechanic')->middleware(['firebase.auth', 'role:Mechanic'])->group
     Route::get('/reviews/summary',          [\App\Http\Controllers\Api\Mechanic\MechanicReviewController::class, 'summary']);
     Route::get('/reviews/{id}',             [\App\Http\Controllers\Api\Mechanic\MechanicReviewController::class, 'show']);
     Route::post('/reviews/{id}/reply',      [\App\Http\Controllers\Api\Mechanic\MechanicReviewController::class, 'reply']);
+
+    // Phase 08.7: Help & Support Tickets
+    Route::get('/support-tickets',          [\App\Http\Controllers\Api\Mechanic\MechanicSupportController::class, 'index']);
+    Route::get('/support-tickets/summary',  [\App\Http\Controllers\Api\Mechanic\MechanicSupportController::class, 'summary']);
+    Route::get('/support-tickets/{id}',     [\App\Http\Controllers\Api\Mechanic\MechanicSupportController::class, 'show']);
+    Route::post('/support-tickets',         [\App\Http\Controllers\Api\Mechanic\MechanicSupportController::class, 'store']);
+    Route::post('/support-tickets/{id}/reply', [\App\Http\Controllers\Api\Mechanic\MechanicSupportController::class, 'reply']);
+    Route::patch('/support-tickets/{id}/close', [\App\Http\Controllers\Api\Mechanic\MechanicSupportController::class, 'close']);
+
+    // Phase 08.8: Dashboard Summary & Recent Activities (Read-Only)
+    Route::get('/dashboard',                   [\App\Http\Controllers\Api\Mechanic\MechanicDashboardController::class, 'summary']);
+    Route::get('/dashboard/recent-activities', [\App\Http\Controllers\Api\Mechanic\MechanicDashboardController::class, 'recentActivities']);
 });

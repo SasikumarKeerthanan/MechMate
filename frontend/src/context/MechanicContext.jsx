@@ -17,6 +17,8 @@ import {
   buildMechanicReviewReplyPayload,
   buildPersonalProfilePatchPayload,
   buildProfessionalProfilePatchPayload,
+  buildSupportTicketCreatePayload,
+  buildSupportTicketReplyPayload,
   computeMechanicRatingSummary,
   executeMechanicJobMutation,
   executeSupportTicketMutation,
@@ -31,12 +33,17 @@ import {
   normalizeJobHistoryApiResponse,
   normalizeMechanicApiError,
   normalizeMechanicAvailabilityResponse,
+  normalizeMechanicDashboardResponse,
   normalizeMechanicPreferencesResponse,
   normalizeMechanicProfessionalResponse,
   normalizeMechanicProfileResponse,
+  normalizeMechanicRecentActivitiesResponse,
   normalizeMechanicReviewPayload,
   normalizeMechanicReviewSummaryResponse,
   normalizeMechanicReviewsApiResponse,
+  normalizeSupportTicketPayload,
+  normalizeSupportTicketSummaryResponse,
+  normalizeSupportTicketsApiResponse,
   normalizeMechanicServiceAreasResponse,
   normalizeMechanicStatus,
   normalizeMechanicWorkingHoursResponse,
@@ -185,6 +192,35 @@ export function MechanicProvider({ children }) {
   );
   const [replySubmittingId, setReplySubmittingId] = useState(null);
   const reviewsSeqRef = useRef(0);
+  const [supportLoading, setSupportLoading] = useState(false);
+  const [supportError, setSupportError] = useState('');
+  const [supportMeta, setSupportMeta] = useState(() => ({
+    total: null,
+    total_available: false,
+    is_truncated: false,
+    has_more: false,
+    next_cursor: null,
+  }));
+  const [supportSummary, setSupportSummary] = useState(() =>
+    normalizeSupportTicketSummaryResponse(null)
+  );
+  const [selectedSupportTicket, setSelectedSupportTicket] = useState(null);
+  const [supportDetailsLoading, setSupportDetailsLoading] = useState(false);
+  const [supportDetailsError, setSupportDetailsError] = useState('');
+  const [supportSubmitting, setSupportSubmitting] = useState(false);
+  const [supportReplySubmitting, setSupportReplySubmitting] = useState(false);
+  const [supportClosing, setSupportClosing] = useState(false);
+  const supportSeqRef = useRef(0);
+  const supportDetailsSeqRef = useRef(0);
+  const [dashboardSummary, setDashboardSummary] = useState(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [dashboardError, setDashboardError] = useState('');
+  const [dashboardRecentActivities, setDashboardRecentActivities] = useState(() =>
+    normalizeMechanicRecentActivitiesResponse(null)
+  );
+  const [recentActivitiesLoading, setRecentActivitiesLoading] = useState(false);
+  const [recentActivitiesError, setRecentActivitiesError] = useState('');
+  const dashboardSeqRef = useRef(0);
   const [supportTickets, setSupportTickets] = useState(() =>
     DEMO_MODE_ENABLED
       ? DEMO_MECHANIC_SUPPORT_TICKETS.map((t) => ({ ...t, owner_session_key: sessionKey }))
@@ -200,14 +236,18 @@ export function MechanicProvider({ children }) {
       setPreferencesLoading(true);
       setRequestsLoading(true);
       setActiveJobsLoading(true);
+      setDashboardLoading(true);
+      setRecentActivitiesLoading(true);
       setProfileError('');
       setProfessionalError('');
       setPreferencesError('');
       setRequestsError('');
       setActiveJobsError('');
+      setDashboardError('');
+      setRecentActivitiesError('');
 
       try {
-        const [profRes, proRes, prefsRes, hoursRes, areaRes, availRes, reqRes, actRes, histRes, revSumRes] = await Promise.allSettled([
+        const [profRes, proRes, prefsRes, hoursRes, areaRes, availRes, reqRes, actRes, histRes, revSumRes, dashRes, actFeedRes] = await Promise.allSettled([
           mechanicApi.getProfile({ signal }),
           mechanicApi.getProfessionalDetails({ signal }),
           mechanicApi.getPreferences({ signal }),
@@ -218,6 +258,8 @@ export function MechanicProvider({ children }) {
           mechanicApi.getActiveJobs({}, { signal }),
           mechanicApi.getJobHistory({ limit: 20 }, { signal }),
           mechanicApi.getReviewSummary({ signal }),
+          mechanicApi.getDashboard({ signal }),
+          mechanicApi.getDashboardRecentActivities({ limit: 8 }, { signal }),
         ]);
 
         if (activeSessionRef.current !== capturedSession || signal?.aborted) return;
@@ -341,6 +383,24 @@ export function MechanicProvider({ children }) {
           setReviewSummary(normalizeMechanicReviewSummaryResponse(null));
         }
 
+        if (dashRes.status === 'fulfilled') {
+          setDashboardSummary(normalizeMechanicDashboardResponse(dashRes.value?.data?.dashboard));
+        } else if (dashRes.reason?.name !== 'CanceledError' && dashRes.reason?.code !== 'ERR_CANCELED') {
+          setDashboardSummary(null);
+          setDashboardError(
+            normalizeMechanicApiError(dashRes.reason, 'Unable to load dashboard summary.').message
+          );
+        }
+
+        if (actFeedRes.status === 'fulfilled') {
+          setDashboardRecentActivities(normalizeMechanicRecentActivitiesResponse(actFeedRes.value?.data));
+        } else if (actFeedRes.reason?.name !== 'CanceledError' && actFeedRes.reason?.code !== 'ERR_CANCELED') {
+          setDashboardRecentActivities(normalizeMechanicRecentActivitiesResponse(null));
+          setRecentActivitiesError(
+            normalizeMechanicApiError(actFeedRes.reason, 'Unable to load recent activities.').message
+          );
+        }
+
         if (hasAvatar) {
           setAvatarLoading(true);
           try {
@@ -382,6 +442,8 @@ export function MechanicProvider({ children }) {
           setPreferencesLoading(false);
           setRequestsLoading(false);
           setActiveJobsLoading(false);
+          setDashboardLoading(false);
+          setRecentActivitiesLoading(false);
         }
       }
     },
@@ -477,6 +539,31 @@ export function MechanicProvider({ children }) {
     setReviewSummary(normalizeMechanicReviewSummaryResponse(null));
     setReplySubmittingId(null);
     reviewsSeqRef.current += 1;
+    setSupportLoading(false);
+    setSupportError('');
+    setSupportMeta({
+      total: null,
+      total_available: false,
+      is_truncated: false,
+      has_more: false,
+      next_cursor: null,
+    });
+    setSupportSummary(normalizeSupportTicketSummaryResponse(null));
+    setSelectedSupportTicket(null);
+    setSupportDetailsLoading(false);
+    setSupportDetailsError('');
+    setSupportSubmitting(false);
+    setSupportReplySubmitting(false);
+    setSupportClosing(false);
+    supportSeqRef.current += 1;
+    supportDetailsSeqRef.current += 1;
+    setDashboardSummary(null);
+    setDashboardLoading(false);
+    setDashboardError('');
+    setDashboardRecentActivities(normalizeMechanicRecentActivitiesResponse(null));
+    setRecentActivitiesLoading(false);
+    setRecentActivitiesError('');
+    dashboardSeqRef.current += 1;
     setSupportTickets(
       DEMO_MODE_ENABLED
         ? DEMO_MECHANIC_SUPPORT_TICKETS.map((t) => ({ ...t, owner_session_key: sessionKey }))
@@ -1359,23 +1446,361 @@ export function MechanicProvider({ children }) {
     [sessionKey, reviews, replyToDemoReview]
   );
 
+  const loadSupportTicketsPage = useCallback(
+    async (params = {}, { append = false, signal } = {}) => {
+      if (DEMO_MODE_ENABLED || sessionKey === 'guest') return null;
+      const capturedSession = activeSessionRef.current;
+      const reqSeq = ++supportSeqRef.current;
+      setSupportLoading(true);
+      setSupportError('');
+
+      try {
+        const cleanParams = {};
+        Object.entries(params || {}).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== '' && v !== 'all') {
+            cleanParams[k] = v;
+          }
+        });
+        const [listRes, sumRes] = await Promise.allSettled([
+          mechanicApi.getSupportTickets(cleanParams, { signal }),
+          append ? Promise.resolve(null) : mechanicApi.getSupportTicketSummary({ signal }),
+        ]);
+
+        if (
+          activeSessionRef.current !== capturedSession ||
+          supportSeqRef.current !== reqSeq ||
+          signal?.aborted
+        ) {
+          return null;
+        }
+
+        if (listRes.status !== 'fulfilled') {
+          throw listRes.reason;
+        }
+
+        const normalized = normalizeSupportTicketsApiResponse(listRes.value?.data);
+        setSupportTickets((prev) => {
+          if (!append) return normalized.tickets;
+          const seen = new Set(prev.map((t) => t.id));
+          const merged = [...prev];
+          normalized.tickets.forEach((t) => {
+            if (!seen.has(t.id)) {
+              seen.add(t.id);
+              merged.push(t);
+            }
+          });
+          return merged;
+        });
+        setSupportMeta({
+          total: normalized.total,
+          total_available: normalized.total_available,
+          is_truncated: normalized.is_truncated,
+          has_more: normalized.has_more,
+          next_cursor: normalized.next_cursor,
+        });
+
+        if (sumRes.status === 'fulfilled' && sumRes.value?.data?.summary) {
+          setSupportSummary(normalizeSupportTicketSummaryResponse(sumRes.value.data.summary));
+        } else {
+          setSupportSummary(normalized.summary);
+        }
+        return normalized;
+      } catch (err) {
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+          return null;
+        }
+        if (activeSessionRef.current === capturedSession && supportSeqRef.current === reqSeq) {
+          if (!append) setSupportTickets([]);
+          setSupportError(
+            normalizeMechanicApiError(err, 'Unable to load support tickets.').message
+          );
+        }
+        return null;
+      } finally {
+        if (activeSessionRef.current === capturedSession && supportSeqRef.current === reqSeq) {
+          setSupportLoading(false);
+        }
+      }
+    },
+    [sessionKey]
+  );
+
+  const loadSupportTicketDetails = useCallback(
+    async (id, { signal } = {}) => {
+      if (DEMO_MODE_ENABLED || sessionKey === 'guest' || !id) return null;
+      const capturedSession = activeSessionRef.current;
+      const reqSeq = ++supportDetailsSeqRef.current;
+      setSupportDetailsLoading(true);
+      setSupportDetailsError('');
+      setSelectedSupportTicket(null);
+
+      try {
+        const { data } = await mechanicApi.getSupportTicket(id, {}, { signal });
+        if (
+          activeSessionRef.current !== capturedSession ||
+          supportDetailsSeqRef.current !== reqSeq ||
+          signal?.aborted
+        ) {
+          return null;
+        }
+        const normalized = normalizeSupportTicketPayload(data?.ticket);
+        if (!normalized) {
+          setSupportDetailsError('Support ticket record is unavailable.');
+          return null;
+        }
+        setSelectedSupportTicket(normalized);
+        return normalized;
+      } catch (err) {
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+          return null;
+        }
+        if (
+          activeSessionRef.current === capturedSession &&
+          supportDetailsSeqRef.current === reqSeq
+        ) {
+          setSelectedSupportTicket(null);
+          setSupportDetailsError(
+            normalizeMechanicApiError(err, 'Support ticket could not be loaded.').message
+          );
+        }
+        return null;
+      } finally {
+        if (
+          activeSessionRef.current === capturedSession &&
+          supportDetailsSeqRef.current === reqSeq
+        ) {
+          setSupportDetailsLoading(false);
+        }
+      }
+    },
+    [sessionKey]
+  );
+
+  const clearSelectedSupportTicket = useCallback(() => {
+    supportDetailsSeqRef.current += 1;
+    setSelectedSupportTicket(null);
+    setSupportDetailsError('');
+    setSupportDetailsLoading(false);
+  }, []);
+
+  const createSupportTicket = useCallback(
+    async (payload) => {
+      if (DEMO_MODE_ENABLED) {
+        return createDemoSupportTicket(payload);
+      }
+      if (sessionKey === 'guest') {
+        return { error: 'Please sign in to create a support ticket.' };
+      }
+      const check = buildSupportTicketCreatePayload(payload);
+      if (!check.valid) return { error: check.error };
+      if (supportSubmitting) return { error: 'Submission already in progress.' };
+
+      const capturedSession = activeSessionRef.current;
+      setSupportSubmitting(true);
+
+      try {
+        const { data } = await mechanicApi.createSupportTicket(check.payload);
+        if (activeSessionRef.current !== capturedSession) {
+          return { error: 'Session changed.' };
+        }
+        const created = normalizeSupportTicketPayload(data?.ticket);
+        if (created) {
+          setSupportTickets((prev) => [created, ...prev]);
+          setSelectedSupportTicket(created);
+        }
+        try {
+          const sumRes = await mechanicApi.getSupportTicketSummary();
+          if (activeSessionRef.current === capturedSession) {
+            setSupportSummary(normalizeSupportTicketSummaryResponse(sumRes.data?.summary));
+          }
+        } catch {
+          // Non-fatal
+        }
+        return { success: true, ticket: created };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) {
+          return { error: 'Session changed.' };
+        }
+        return { error: normalizeMechanicApiError(err, 'Unable to create support ticket.').message };
+      } finally {
+        if (activeSessionRef.current === capturedSession) {
+          setSupportSubmitting(false);
+        }
+      }
+    },
+    [sessionKey, supportSubmitting, createDemoSupportTicket]
+  );
+
+  const replyToSupportTicket = useCallback(
+    async (ticketId, message) => {
+      if (DEMO_MODE_ENABLED) {
+        return replyToDemoSupportTicket(ticketId, message);
+      }
+      if (sessionKey === 'guest') {
+        return { error: 'Please sign in to reply.' };
+      }
+      const check = buildSupportTicketReplyPayload(message);
+      if (!check.valid) return { error: check.error };
+      if (supportReplySubmitting) return { error: 'Reply submission already in progress.' };
+
+      const capturedSession = activeSessionRef.current;
+      setSupportReplySubmitting(true);
+
+      try {
+        const { data } = await mechanicApi.replyToSupportTicket(ticketId, check.payload);
+        if (activeSessionRef.current !== capturedSession) {
+          return { error: 'Session changed.' };
+        }
+        const updated = normalizeSupportTicketPayload(data?.ticket);
+        if (updated) {
+          setSupportTickets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+          setSelectedSupportTicket(updated);
+        }
+        return { success: true, ticket: updated };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) {
+          return { error: 'Session changed.' };
+        }
+        return { error: normalizeMechanicApiError(err, 'Unable to send reply.').message };
+      } finally {
+        if (activeSessionRef.current === capturedSession) {
+          setSupportReplySubmitting(false);
+        }
+      }
+    },
+    [sessionKey, supportReplySubmitting, replyToDemoSupportTicket]
+  );
+
+  const closeSupportTicket = useCallback(
+    async (ticketId) => {
+      if (DEMO_MODE_ENABLED) {
+        return closeDemoSupportTicket(ticketId);
+      }
+      if (sessionKey === 'guest') {
+        return { error: 'Please sign in to close this ticket.' };
+      }
+      if (supportClosing) return { error: 'Closure already in progress.' };
+
+      const capturedSession = activeSessionRef.current;
+      setSupportClosing(true);
+
+      try {
+        const { data } = await mechanicApi.closeSupportTicket(ticketId);
+        if (activeSessionRef.current !== capturedSession) {
+          return { error: 'Session changed.' };
+        }
+        const updated = normalizeSupportTicketPayload(data?.ticket);
+        if (updated) {
+          setSupportTickets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+          setSelectedSupportTicket(updated);
+        }
+        try {
+          const sumRes = await mechanicApi.getSupportTicketSummary();
+          if (activeSessionRef.current === capturedSession) {
+            setSupportSummary(normalizeSupportTicketSummaryResponse(sumRes.data?.summary));
+          }
+        } catch {
+          // Non-fatal
+        }
+        return { success: true, ticket: updated };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) {
+          return { error: 'Session changed.' };
+        }
+        return { error: normalizeMechanicApiError(err, 'Unable to close support ticket.').message };
+      } finally {
+        if (activeSessionRef.current === capturedSession) {
+          setSupportClosing(false);
+        }
+      }
+    },
+    [sessionKey, supportClosing, closeDemoSupportTicket]
+  );
+
+  const refreshDashboardData = useCallback(
+    async ({ signal } = {}) => {
+      if (DEMO_MODE_ENABLED || sessionKey === 'guest') return;
+      const capturedSession = activeSessionRef.current;
+      const reqSeq = ++dashboardSeqRef.current;
+      setDashboardLoading(true);
+      setRecentActivitiesLoading(true);
+      setDashboardError('');
+      setRecentActivitiesError('');
+
+      try {
+        const [dashRes, actFeedRes] = await Promise.allSettled([
+          mechanicApi.getDashboard({ signal }),
+          mechanicApi.getDashboardRecentActivities({ limit: 8 }, { signal }),
+        ]);
+        if (
+          activeSessionRef.current !== capturedSession ||
+          dashboardSeqRef.current !== reqSeq ||
+          signal?.aborted
+        ) {
+          return;
+        }
+        if (dashRes.status === 'fulfilled') {
+          setDashboardSummary(normalizeMechanicDashboardResponse(dashRes.value?.data?.dashboard));
+        } else if (dashRes.reason?.name !== 'CanceledError' && dashRes.reason?.code !== 'ERR_CANCELED') {
+          setDashboardError(
+            normalizeMechanicApiError(dashRes.reason, 'Unable to refresh dashboard summary.').message
+          );
+        }
+        if (actFeedRes.status === 'fulfilled') {
+          setDashboardRecentActivities(normalizeMechanicRecentActivitiesResponse(actFeedRes.value?.data));
+        } else if (actFeedRes.reason?.name !== 'CanceledError' && actFeedRes.reason?.code !== 'ERR_CANCELED') {
+          setRecentActivitiesError(
+            normalizeMechanicApiError(actFeedRes.reason, 'Unable to refresh recent activities.').message
+          );
+        }
+      } finally {
+        if (
+          activeSessionRef.current === capturedSession &&
+          dashboardSeqRef.current === reqSeq &&
+          !signal?.aborted
+        ) {
+          setDashboardLoading(false);
+          setRecentActivitiesLoading(false);
+        }
+      }
+    },
+    [sessionKey]
+  );
+
   const stats = useMemo(() => {
     if (!DEMO_MODE_ENABLED) {
+      const dashActive = dashboardSummary?.active_jobs?.total_available
+        ? dashboardSummary.active_jobs.active_jobs_count
+        : null;
+      const dashComp = dashboardSummary?.job_history?.total_available
+        ? dashboardSummary.job_history.completed_jobs_count
+        : null;
+      const dashCanc = dashboardSummary?.job_history?.total_available
+        ? dashboardSummary.job_history.cancelled_jobs_count
+        : null;
+      const dashRatingAvail = Boolean(dashboardSummary?.rating_summary?.total_available);
+
       return {
         newRequestsCount: null,
         highPriorityCount: null,
         acceptedTodayCount: null,
         rejectedTodayCount: null,
-        activeJobsCount: activeJobsError ? null : activeJobsMeta.active_jobs_count,
-        completedJobsCount: historySummary.total_available ? historySummary.completed_jobs_count : null,
-        cancelledJobsCount: historySummary.total_available ? historySummary.cancelled_jobs_count : null,
-        ratingSummary: reviewSummary.total_available
+        activeJobsCount: dashActive !== null ? dashActive : (activeJobsError ? null : activeJobsMeta.active_jobs_count),
+        completedJobsCount: dashComp !== null ? dashComp : (historySummary.total_available ? historySummary.completed_jobs_count : null),
+        cancelledJobsCount: dashCanc !== null ? dashCanc : (historySummary.total_available ? historySummary.cancelled_jobs_count : null),
+        ratingSummary: dashRatingAvail
           ? {
-              average_rating: reviewSummary.average_rating,
-              review_count: reviewSummary.total_reviews ?? 0,
+              average_rating: dashboardSummary.rating_summary.average_rating,
+              review_count: dashboardSummary.rating_summary.total_reviews ?? 0,
               total_available: true,
             }
-          : { average_rating: null, review_count: null, total_available: false },
+          : reviewSummary.total_available
+            ? {
+                average_rating: reviewSummary.average_rating,
+                review_count: reviewSummary.total_reviews ?? 0,
+                total_available: true,
+              }
+            : { average_rating: null, review_count: null, total_available: false },
       };
     }
 
@@ -1409,7 +1834,7 @@ export function MechanicProvider({ children }) {
         cancelledJobsCount,
         ratingSummary,
       };
-    }, [assistanceRequests, activeJobs, completedJobs, cancelledJobs, reviews, activeJobsError, activeJobsMeta, historySummary, reviewSummary]);
+    }, [assistanceRequests, activeJobs, completedJobs, cancelledJobs, reviews, activeJobsError, activeJobsMeta, historySummary, reviewSummary, dashboardSummary]);
 
   return (
     <MechanicContext.Provider
@@ -1443,6 +1868,29 @@ export function MechanicProvider({ children }) {
         replySubmittingId,
         loadReviewsPage,
         submitReviewReply,
+        supportLoading,
+        supportError,
+        supportMeta,
+        supportSummary,
+        selectedSupportTicket,
+        supportDetailsLoading,
+        supportDetailsError,
+        supportSubmitting,
+        supportReplySubmitting,
+        supportClosing,
+        loadSupportTicketsPage,
+        loadSupportTicketDetails,
+        clearSelectedSupportTicket,
+        createSupportTicket,
+        replyToSupportTicket,
+        closeSupportTicket,
+        dashboardSummary,
+        dashboardLoading,
+        dashboardError,
+        dashboardRecentActivities,
+        recentActivitiesLoading,
+        recentActivitiesError,
+        refreshDashboardData,
         setDemoAvailability,
         updateAvailabilityStatus,
         assistanceRequests,

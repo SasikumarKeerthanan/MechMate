@@ -41,6 +41,21 @@ export default function MechanicHelpSupportPage() {
     createDemoSupportTicket,
     replyToDemoSupportTicket,
     closeDemoSupportTicket,
+    supportLoading,
+    supportError,
+    supportMeta,
+    supportSummary,
+    selectedSupportTicket,
+    supportDetailsLoading,
+    supportDetailsError,
+    supportReplySubmitting,
+    supportClosing,
+    loadSupportTicketsPage,
+    loadSupportTicketDetails,
+    clearSelectedSupportTicket,
+    createSupportTicket,
+    replyToSupportTicket,
+    closeSupportTicket,
   } = useMechanic();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -49,6 +64,7 @@ export default function MechanicHelpSupportPage() {
     : 'tickets';
   const [activeTab, setActiveTab] = useState(initialTab);
   const [selectedTicketId, setSelectedTicketId] = useState('');
+  const [detailsModalOpen, setDetailsModalOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [urlWarning, setUrlWarning] = useState('');
   const [toast, setToast] = useState('');
@@ -75,11 +91,13 @@ export default function MechanicHelpSupportPage() {
   // Clear modals on account switch / logout
   useEffect(() => {
     setSelectedTicketId('');
+    setDetailsModalOpen(false);
+    clearSelectedSupportTicket();
     setCreateOpen(false);
-  }, [sessionKey]);
+  }, [sessionKey, clearSelectedSupportTicket]);
 
   const scopedTickets = useMemo(() => {
-    if (!isDemonstrationMode) return [];
+    if (!isDemonstrationMode) return supportTickets;
     return supportTickets.filter(
       (t) => !t.owner_session_key || t.owner_session_key === sessionKey
     );
@@ -101,7 +119,16 @@ export default function MechanicHelpSupportPage() {
     }
 
     if (!isDemonstrationMode) {
-      setUrlWarning('Live support ticket lookup is pending Phase 08 and Phase 18.');
+      setActiveTab('tickets');
+      setDetailsModalOpen(true);
+      loadSupportTicketDetails(tktId).then((res) => {
+        if (!res) {
+          setDetailsModalOpen(false);
+          setUrlWarning(`Support ticket "${tktId}" could not be found or is unavailable.`);
+        } else {
+          setUrlWarning('');
+        }
+      });
       return;
     }
 
@@ -109,25 +136,73 @@ export default function MechanicHelpSupportPage() {
     if (match) {
       setActiveTab('tickets');
       setSelectedTicketId(match.id);
+      setDetailsModalOpen(true);
       setUrlWarning('');
     } else {
       setSelectedTicketId('');
+      setDetailsModalOpen(false);
       setUrlWarning(`Support ticket "${tktId}" could not be found in this account session.`);
     }
-  }, [searchParams, isDemonstrationMode, scopedTickets]);
+  }, [searchParams, isDemonstrationMode, scopedTickets, loadSupportTicketDetails]);
 
-  const summary = useMemo(
-    () => computeSupportTicketSummary(scopedTickets),
-    [scopedTickets]
-  );
+  const summary = useMemo(() => {
+    if (isDemonstrationMode) {
+      return computeSupportTicketSummary(scopedTickets);
+    }
+    if (!supportSummary?.total_available) {
+      return { total: null, open: null, inProgress: null, resolved: null, totalAvailable: false };
+    }
+    return {
+      total: supportSummary.total_tickets,
+      open: supportSummary.open_tickets,
+      inProgress: supportSummary.in_progress_grouped,
+      resolved: supportSummary.resolved_tickets,
+      totalAvailable: true,
+    };
+  }, [isDemonstrationMode, scopedTickets, supportSummary]);
 
   const dateRangeCheck = useMemo(
     () => validateDateRangeFilter(tktFromDate, tktToDate),
     [tktFromDate, tktToDate]
   );
 
+  // Fetch genuine support tickets in normal mode when filters change
+  useEffect(() => {
+    if (isDemonstrationMode || activeTab !== 'tickets' || !dateRangeCheck.valid) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    loadSupportTicketsPage(
+      {
+        q: tktQuery.trim() || undefined,
+        category: tktCategory !== 'all' ? tktCategory : undefined,
+        status: tktStatus !== 'all' ? tktStatus : undefined,
+        priority: tktPriority !== 'all' ? tktPriority : undefined,
+        from_date: tktFromDate || undefined,
+        to_date: tktToDate || undefined,
+        sort: tktSort === 'updated_desc' ? 'newest' : tktSort,
+        limit: 20,
+      },
+      { signal: controller.signal }
+    );
+    return () => controller.abort();
+  }, [
+    isDemonstrationMode,
+    activeTab,
+    tktQuery,
+    tktCategory,
+    tktStatus,
+    tktPriority,
+    tktFromDate,
+    tktToDate,
+    tktSort,
+    dateRangeCheck.valid,
+    loadSupportTicketsPage,
+  ]);
+
   const filteredTickets = useMemo(() => {
-    if (!isDemonstrationMode || !dateRangeCheck.valid) return [];
+    if (!dateRangeCheck.valid) return [];
+    if (!isDemonstrationMode) return scopedTickets;
     return filterAndSortSupportTickets(scopedTickets, {
       q: tktQuery,
       category: tktCategory,
@@ -183,13 +258,20 @@ export default function MechanicHelpSupportPage() {
     );
   };
 
-  const handleCreateTicket = (payload) => {
-    const res = createDemoSupportTicket(payload);
+  const handleCreateTicket = async (payload) => {
+    const res = isDemonstrationMode
+      ? createDemoSupportTicket(payload)
+      : await createSupportTicket(payload);
     if (res?.success) {
       setCreateOpen(false);
       showToast(
-        `Demonstration ticket ${res.ticket?.reference_no || ''} created locally.`
+        isDemonstrationMode
+          ? `Demonstration ticket ${res.ticket?.reference_no || ''} created locally.`
+          : `Support ticket ${res.ticket?.reference_no || ''} submitted.`
       );
+      if (!isDemonstrationMode && res.ticket) {
+        setDetailsModalOpen(true);
+      }
     }
     return res;
   };
@@ -208,11 +290,28 @@ export default function MechanicHelpSupportPage() {
       ) : (
         <div className="mc-demo-banner" role="note">
           <span>
-            <strong>Support Tickets Pending Backend:</strong> Genuine support ticket submission and
-            Administrator responses are scheduled for Phase 08 and Phase 18. FAQs remain available
-            below.
+            <strong>Help &amp; Support:</strong> Create support tickets, reply to open threads, or
+            browse FAQs. Support staff notifications are deferred to Phase 18.
           </span>
-          <span className="mc-badge mc-badge--slate">Backend Pending Phase 08 / 18</span>
+          <button
+            type="button"
+            className="mc-btn mc-btn--secondary mc-btn--sm"
+            disabled={supportLoading || activeTab !== 'tickets'}
+            onClick={() =>
+              loadSupportTicketsPage({
+                q: tktQuery.trim() || undefined,
+                category: tktCategory !== 'all' ? tktCategory : undefined,
+                status: tktStatus !== 'all' ? tktStatus : undefined,
+                priority: tktPriority !== 'all' ? tktPriority : undefined,
+                from_date: tktFromDate || undefined,
+                to_date: tktToDate || undefined,
+                sort: tktSort === 'updated_desc' ? 'newest' : tktSort,
+                limit: 20,
+              })
+            }
+          >
+            {supportLoading ? 'Refreshing...' : 'Refresh'}
+          </button>
         </div>
       )}
 
@@ -234,7 +333,7 @@ export default function MechanicHelpSupportPage() {
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? summary.total : 'Unavailable'}
+              {summary.total !== null ? summary.total : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Total Tickets</div>
           </div>
@@ -244,7 +343,7 @@ export default function MechanicHelpSupportPage() {
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? summary.open : 'Unavailable'}
+              {summary.open !== null ? summary.open : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Open Tickets</div>
           </div>
@@ -254,7 +353,7 @@ export default function MechanicHelpSupportPage() {
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? summary.inProgress : 'Unavailable'}
+              {summary.inProgress !== null ? summary.inProgress : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">In Progress / Awaiting</div>
           </div>
@@ -264,7 +363,7 @@ export default function MechanicHelpSupportPage() {
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? summary.resolved : 'Unavailable'}
+              {summary.resolved !== null ? summary.resolved : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Resolved Tickets</div>
           </div>
@@ -280,7 +379,7 @@ export default function MechanicHelpSupportPage() {
           className={`mc-tab-btn ${activeTab === 'tickets' ? 'mc-tab-btn--active' : ''}`}
           onClick={() => switchTab('tickets')}
         >
-          Support Tickets{isDemonstrationMode ? ` (${summary.total})` : ''}
+          Support Tickets{summary.total !== null ? ` (${summary.total})` : ''}
         </button>
         <button
           type="button"
@@ -296,24 +395,18 @@ export default function MechanicHelpSupportPage() {
       {/* Support Tickets Tab */}
       {activeTab === 'tickets' && (
         <div className="mc-tab-stack">
-          {!isDemonstrationMode ? (
-            <section className="mc-card mc-card--padded">
-              <div className="mc-empty-state">
-                <p style={{ margin: '0 0 12px' }}>
-                  Support ticket creation and messaging are disabled until Phase 08 and Phase 18
-                  backend APIs are connected.
-                </p>
-                <button
-                  type="button"
-                  className="mc-btn mc-btn--secondary mc-btn--sm"
-                  onClick={() => switchTab('faq')}
-                >
-                  Browse FAQs &rarr;
-                </button>
-              </div>
-            </section>
-          ) : (
             <>
+              {!isDemonstrationMode && supportError && (
+                <div className="mc-alert mc-alert--warn" role="alert">
+                  {supportError}
+                </div>
+              )}
+              {!isDemonstrationMode && supportMeta.is_truncated && (
+                <div className="mc-alert mc-alert--info" role="note">
+                  Showing a bounded support ticket set; complete summary totals are marked unavailable.
+                </div>
+              )}
+
               <section className="mc-card mc-card--padded">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
                   <h3 className="mc-card-title">Search &amp; Filter Tickets</h3>
@@ -322,7 +415,7 @@ export default function MechanicHelpSupportPage() {
                     className="mc-btn mc-btn--primary mc-btn--sm"
                     onClick={() => setCreateOpen(true)}
                   >
-                    + New Support Ticket (Demo)
+                    {isDemonstrationMode ? '+ New Support Ticket (Demo)' : '+ New Support Ticket'}
                   </button>
                 </div>
 
@@ -449,7 +542,8 @@ export default function MechanicHelpSupportPage() {
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', flexWrap: 'wrap', gap: '8px' }}>
                   <span className="mc-list-sub">
-                    Showing {filteredTickets.length} of {summary.total} ticket(s)
+                    Showing {filteredTickets.length}
+                    {summary.total !== null ? ` of ${summary.total}` : ''} ticket(s)
                   </span>
                   <button
                     type="button"
@@ -461,9 +555,11 @@ export default function MechanicHelpSupportPage() {
                 </div>
               </section>
 
-              {filteredTickets.length === 0 ? (
+              {!isDemonstrationMode && supportLoading && filteredTickets.length === 0 ? (
+                <div className="mc-empty-state">Loading support tickets...</div>
+              ) : filteredTickets.length === 0 ? (
                 <div className="mc-empty-state">
-                  No demonstration support tickets match your current filters.
+                  No support tickets match your current filters.
                 </div>
               ) : (
                 <div className="mc-list">
@@ -491,17 +587,50 @@ export default function MechanicHelpSupportPage() {
                         <button
                           type="button"
                           className="mc-btn mc-btn--secondary mc-btn--sm"
-                          onClick={() => setSelectedTicketId(tkt.id)}
+                          onClick={() => {
+                            setDetailsModalOpen(true);
+                            if (isDemonstrationMode) {
+                              setSelectedTicketId(tkt.id);
+                            } else {
+                              loadSupportTicketDetails(tkt.id);
+                            }
+                          }}
                         >
                           View Ticket
                         </button>
                       </div>
                     </article>
                   ))}
+                  {!isDemonstrationMode && supportMeta.has_more && supportMeta.next_cursor && (
+                    <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                      <button
+                        type="button"
+                        className="mc-btn mc-btn--secondary mc-btn--sm"
+                        disabled={supportLoading}
+                        onClick={() =>
+                          loadSupportTicketsPage(
+                            {
+                              q: tktQuery.trim() || undefined,
+                              category: tktCategory !== 'all' ? tktCategory : undefined,
+                              status: tktStatus !== 'all' ? tktStatus : undefined,
+                              priority: tktPriority !== 'all' ? tktPriority : undefined,
+                              from_date: tktFromDate || undefined,
+                              to_date: tktToDate || undefined,
+                              sort: tktSort === 'updated_desc' ? 'newest' : tktSort,
+                              cursor: supportMeta.next_cursor,
+                              limit: 20,
+                            },
+                            { append: true }
+                          )
+                        }
+                      >
+                        {supportLoading ? 'Loading...' : 'Load More Tickets'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </>
-          )}
         </div>
       )}
 
@@ -605,17 +734,26 @@ export default function MechanicHelpSupportPage() {
 
       <CreateSupportTicketModal
         isOpen={createOpen}
+        isDemonstrationMode={isDemonstrationMode}
         onClose={() => setCreateOpen(false)}
         onConfirm={handleCreateTicket}
       />
 
       <SupportTicketDetailsModal
-        isOpen={Boolean(selectedTicket)}
-        ticket={selectedTicket}
+        isOpen={detailsModalOpen}
+        ticket={isDemonstrationMode ? selectedTicket : selectedSupportTicket}
+        loading={!isDemonstrationMode && supportDetailsLoading}
+        error={!isDemonstrationMode ? supportDetailsError : ''}
+        replySubmitting={!isDemonstrationMode && supportReplySubmitting}
+        closing={!isDemonstrationMode && supportClosing}
         isDemonstrationMode={isDemonstrationMode}
-        onClose={() => setSelectedTicketId('')}
-        onReply={replyToDemoSupportTicket}
-        onCloseTicket={closeDemoSupportTicket}
+        onClose={() => {
+          setDetailsModalOpen(false);
+          setSelectedTicketId('');
+          clearSelectedSupportTicket();
+        }}
+        onReply={isDemonstrationMode ? replyToDemoSupportTicket : replyToSupportTicket}
+        onCloseTicket={isDemonstrationMode ? closeDemoSupportTicket : closeSupportTicket}
       />
     </div>
   );

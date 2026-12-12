@@ -11,12 +11,12 @@
 ## 2. Approved Six-Page Structure & Routes
 | ID | Page | Route | Current State (Phase 07.1) |
 |---|---|---|---|
-| MC01 | Dashboard | `/mechanic/dashboard` | Implemented (`MechanicDashboard.jsx`) |
+| MC01 | Dashboard | `/mechanic/dashboard` | Implemented (`MechanicDashboard.jsx`; Phase 08.8 live summary & recent activities connected) |
 | MC02 | Assistance Requests | `/mechanic/assistance-requests` | Implemented (`MechanicAssistanceRequestsPage.jsx`) |
 | MC03 | Active Jobs | `/mechanic/active-jobs` | Implemented (`MechanicActiveJobsPage.jsx` + `ActiveJobOverviewTab`, `ActiveJobNavigationTab`, `ActiveJobProgressTab`, `CompleteJobModal`, `CancelJobModal`) |
 | MC04 | Job History & Reviews | `/mechanic/job-history` | Implemented (`MechanicJobHistoryPage.jsx` + `CustomerReviewsTab`, `HistoricalJobDetailsModal`) |
 | MC05 | My Profile & Settings | `/mechanic/profile-settings` | Implemented (`MechanicProfileSettingsPage.jsx`) |
-| MC06 | Help & Support | `/mechanic/help-support` | Implemented (`MechanicHelpSupportPage.jsx` + `CreateSupportTicketModal`, `SupportTicketDetailsModal`) |
+| MC06 | Help & Support | `/mechanic/help-support` | Implemented (`MechanicHelpSupportPage.jsx` + `CreateSupportTicketModal`, `SupportTicketDetailsModal`; Phase 08.7 live APIs connected) |
 
 ## 3. Authentication, Approval & Demonstration Mode
 - All `/mechanic/*` routes sit inside `ProtectedRoute` (`allowedRoles={['Mechanic', 'Administrator']}`, `loginPath="/provider/login"`, `requireApprovedProvider`, `requireVerifiedEmail={true}`).

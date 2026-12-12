@@ -9,6 +9,10 @@ import {
 export default function SupportTicketDetailsModal({
   isOpen,
   ticket,
+  loading = false,
+  error = '',
+  replySubmitting = false,
+  closing = false,
   isDemonstrationMode,
   onClose,
   onReply,
@@ -28,27 +32,65 @@ export default function SupportTicketDetailsModal({
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !replySubmitting && !closing) onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, replySubmitting, closing, onClose]);
 
-  if (!isOpen || !ticket) return null;
+  if (!isOpen) return null;
+
+  if (loading || error || !ticket) {
+    return (
+      <div
+        className="mc-modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mc-tkt-detail-title"
+      >
+        <div className="mc-modal" style={{ maxWidth: '640px' }}>
+          <div className="mc-modal-head">
+            <h2 id="mc-tkt-detail-title" className="mc-modal-title">
+              Support Ticket Details
+            </h2>
+            <button
+              type="button"
+              className="mc-modal-close"
+              onClick={onClose}
+              aria-label="Close ticket details"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="mc-modal-body">
+            {loading ? (
+              <div className="mc-empty-state">Loading support ticket...</div>
+            ) : (
+              <div className="mc-alert mc-alert--warn" role="alert">
+                {error || 'Support ticket details are unavailable.'}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const status = normalizeSupportTicketStatus(ticket.status);
   const isClosed = status === 'closed';
+  const canReply = isDemonstrationMode ? !isClosed : Boolean(ticket.can_reply);
+  const canClose = isDemonstrationMode ? !isClosed : Boolean(ticket.can_close);
   const messages = Array.isArray(ticket.messages) ? ticket.messages : [];
 
-  const handleReplySubmit = (e) => {
+  const handleReplySubmit = async (e) => {
     e.preventDefault();
-    if (!isDemonstrationMode || isClosed) return;
+    if (!canReply || replySubmitting || closing) return;
     const check = validateTicketReplyPayload(replyText);
     if (!check.valid) {
       setReplyError(check.error);
       return;
     }
-    const res = onReply(ticket.id, replyText);
+    const res = await onReply(ticket.id, replyText);
     if (res?.error) {
       setReplyError(res.error);
       return;
@@ -57,9 +99,9 @@ export default function SupportTicketDetailsModal({
     setReplyError('');
   };
 
-  const handleConfirmClose = () => {
-    if (!isDemonstrationMode || isClosed) return;
-    const res = onCloseTicket(ticket.id);
+  const handleConfirmClose = async () => {
+    if (!canClose || closing || replySubmitting) return;
+    const res = await onCloseTicket(ticket.id);
     if (res?.error) {
       setReplyError(res.error);
       return;
@@ -165,39 +207,61 @@ export default function SupportTicketDetailsModal({
             <div className="mc-alert mc-alert--warn">
               This support ticket is closed. Replies and further modifications are locked.
             </div>
-          ) : isDemonstrationMode ? (
+          ) : (canReply || canClose) ? (
             <form onSubmit={handleReplySubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {replyError && (
                 <div className="mc-alert mc-alert--error" role="alert">
                   {replyError}
                 </div>
               )}
-              <label className="mc-label" htmlFor="mc-tkt-reply-input">
-                Add Demonstration Reply (5–2000 characters)
-              </label>
-              <textarea
-                id="mc-tkt-reply-input"
-                rows={3}
-                maxLength={2000}
-                className="mc-textarea"
-                value={replyText}
-                onChange={(e) => {
-                  setReplyText(e.target.value);
-                  setReplyError('');
-                }}
-                placeholder="Write a follow-up message..."
-              />
+              {canReply ? (
+                <>
+                  <label className="mc-label" htmlFor="mc-tkt-reply-input">
+                    {isDemonstrationMode
+                      ? 'Add Demonstration Reply (5–2000 characters)'
+                      : 'Add Reply (5–2000 characters)'}
+                  </label>
+                  <textarea
+                    id="mc-tkt-reply-input"
+                    rows={3}
+                    maxLength={2000}
+                    disabled={replySubmitting || closing}
+                    className="mc-textarea"
+                    value={replyText}
+                    onChange={(e) => {
+                      setReplyText(e.target.value);
+                      setReplyError('');
+                    }}
+                    placeholder="Write a follow-up message..."
+                  />
+                </>
+              ) : (
+                <div className="mc-alert mc-alert--info">
+                  This ticket is resolved. You may close it if your issue is complete.
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <button type="submit" className="mc-btn mc-btn--primary mc-btn--sm">
-                  Send Reply (Demo)
-                </button>
-                {!confirmingClose ? (
+                {canReply ? (
+                  <button
+                    type="submit"
+                    className="mc-btn mc-btn--primary mc-btn--sm"
+                    disabled={replySubmitting || closing}
+                  >
+                    {replySubmitting
+                      ? 'Sending...'
+                      : isDemonstrationMode
+                        ? 'Send Reply (Demo)'
+                        : 'Send Reply'}
+                  </button>
+                ) : <span />}
+                {canClose && (!confirmingClose ? (
                   <button
                     type="button"
                     className="mc-btn mc-btn--danger mc-btn--sm"
+                    disabled={replySubmitting || closing}
                     onClick={() => setConfirmingClose(true)}
                   >
-                    Close Ticket (Demo)
+                    {isDemonstrationMode ? 'Close Ticket (Demo)' : 'Close Ticket'}
                   </button>
                 ) : (
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -207,19 +271,21 @@ export default function SupportTicketDetailsModal({
                     <button
                       type="button"
                       className="mc-btn mc-btn--danger mc-btn--sm"
+                      disabled={closing}
                       onClick={handleConfirmClose}
                     >
-                      Yes, Close
+                      {closing ? 'Closing...' : 'Yes, Close'}
                     </button>
                     <button
                       type="button"
                       className="mc-btn mc-btn--secondary mc-btn--sm"
+                      disabled={closing}
                       onClick={() => setConfirmingClose(false)}
                     >
                       Cancel
                     </button>
                   </div>
-                )}
+                ))}
               </div>
             </form>
           ) : null}

@@ -1,7 +1,7 @@
 # MechMate – Mechanic API Contract (Phase 08 Proposals)
 
 > [!NOTE]
-> **Implementation Status (Phase 08.6):** `25` Mechanic endpoints (`08.2`–`08.6`) are now implemented (`157` total API routes; `53` Vehicle Owner routes). All remaining endpoints below remain **proposed contracts** for Phases `08.7`–`08.8` and `17`–`18`.
+> **Implementation Status (Phase 08.8):** All `33` Mechanic endpoints (`08.2`–`08.8`) are now implemented (`165` total API routes; `53` Vehicle Owner routes). Only Phase `17`–`18` operational/notification endpoints remain deferred.
 
 ## 1. Common Middleware, Auth & Error Contract
 - **Middleware Stack**: `firebase.auth` (`FirebaseAuthMiddleware`) + `role:Mechanic` (`RoleMiddleware`) + `MechanicAuth::resolve($request)` inside controllers/services.
@@ -43,9 +43,14 @@
 | 08.6 | `GET /api/mechanic/reviews/summary` | Authoritative rating average (1 decimal), 1–5 star distribution, replied/unreplied counts | Registered before `/reviews/{id}`; returns `total_available: false` when truncated; `average_rating: null` when unrated | Implemented |
 | 08.6 | `GET /api/mechanic/reviews/{id}` | Single eligible Mechanic review details | Returns `404` for missing, pending/flagged/removed, or cross-provider reviews | Implemented |
 | 08.6 | `POST /api/mechanic/reviews/{id}/reply` | Create or update single provider reply (`{ reply }`, 5–1000 trimmed chars) | Firestore `runTransaction` updates only `provider_reply`, `provider_reply_at`, `updated_at`; requires verified completed job | Implemented |
-| 08.7 | `GET\|POST /api/mechanic/support-tickets` | List & create Mechanic-owned support tickets | `owner_uid === firebase_uid` & `owner_role === 'Mechanic'` | Proposed |
-| 08.7 | `GET /api/mechanic/support-tickets/{id}`, `POST .../reply`, `POST .../close` | View conversation, reply, or close ticket | Closed tickets reject replies & re-closures | Proposed |
-| 08.8 | `GET /api/mechanic/dashboard` | Summary KPIs, active job preview, recent activities, rating summary | Derived server-side from scoped queries | Proposed |
+| 08.7 | `GET /api/mechanic/support-tickets` | Paginated Mechanic-owned support tickets (`?q=&category=&status=&priority=&from_date=&to_date=&sort=&cursor=&limit=`) | Enforces `owner_uid === firebase_uid`, `owner_role === 'Mechanic'`, `provider_id`; strips internal staff notes | Implemented |
+| 08.7 | `GET /api/mechanic/support-tickets/summary` | Authoritative ticket counts (`total_tickets`, `open_tickets`, `in_progress_grouped`, `resolved_tickets`, `closed_tickets`) | Registered before `/support-tickets/{id}`; returns `total_available: false` when truncated | Implemented |
+| 08.7 | `GET /api/mechanic/support-tickets/{id}` | Single owned support ticket + bounded chronological `messages` subcollection | Returns `404` for missing, cross-role, or other Mechanic's tickets | Implemented |
+| 08.7 | `POST /api/mechanic/support-tickets` | Create support ticket (`subject`, `category`, `priority`, `description`) | Derives `owner_uid`, `owner_role: 'Mechanic'`, `provider_id`, `status: 'open'` server-side | Implemented |
+| 08.7 | `POST /api/mechanic/support-tickets/{id}/reply` | Append reply to `support_tickets/{id}/messages` (`{ message }`, 5–2000 trimmed chars) | Firestore `runTransaction` allows `open`/`in_progress`/`awaiting_response`; rejects `resolved`/`closed` (`409`) | Implemented |
+| 08.7 | `PATCH /api/mechanic/support-tickets/{id}/close` | Close owned support ticket (`status: 'closed'`, `closed_at`, `closed_by_role`) | Firestore `runTransaction` rejects already-closed/unknown statuses (`409`); preserves conversation | Implemented |
+| 08.8 | `GET /api/mechanic/dashboard` | Summary KPIs (`profile`, `availability`, `assistance_requests`, `active_jobs`, `job_history`, `rating_summary`, `support_summary`, `capabilities`) | Aggregates existing services with partial-failure isolation; `assistance_requests.visibility_available` stays `false` until Phase 17 | Implemented |
+| 08.8 | `GET /api/mechanic/dashboard/recent-activities` | Chronological recent events (`?limit=1..25`) from active/historical jobs, reviews/replies & owned tickets | Deduplicated by `event_id`; excludes private ticket message bodies; reports `is_complete` & `incomplete_sources` | Implemented |
 
 ## 3. Existing Shared Endpoints Reused by Mechanics
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/sync-email-verification` (Phase 03/04).

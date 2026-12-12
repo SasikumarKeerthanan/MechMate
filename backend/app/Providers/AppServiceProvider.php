@@ -78,6 +78,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(\App\Services\Contracts\MechanicPreferencesServiceInterface::class, \App\Services\Firebase\FirebaseMechanicPreferencesService::class);
         $this->app->bind(\App\Services\Contracts\MechanicActivityServiceInterface::class, \App\Services\Firebase\FirebaseMechanicActivityService::class);
         $this->app->bind(\App\Services\Contracts\MechanicReviewServiceInterface::class, \App\Services\Firebase\FirebaseMechanicReviewService::class);
+        $this->app->bind(\App\Services\Contracts\MechanicSupportServiceInterface::class, \App\Services\Firebase\FirebaseMechanicSupportService::class);
+        $this->app->bind(\App\Services\Contracts\MechanicDashboardServiceInterface::class, \App\Services\Firebase\FirebaseMechanicDashboardService::class);
     }
 
     /**
