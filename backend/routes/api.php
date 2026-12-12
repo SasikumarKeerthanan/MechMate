@@ -246,4 +246,30 @@ Route::prefix('mechanic')->middleware(['firebase.auth', 'role:Mechanic'])->group
     Route::post('/profile/avatar',       [\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'uploadAvatar']);
     Route::get('/profile/avatar',        [\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'showAvatar']);
     Route::delete('/profile/avatar',     [\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'destroyAvatar']);
+
+    // Phase 08.3: Skills, Supported Vehicles, Working Hours, Service Areas & Availability
+    Route::get('/preferences',           [\App\Http\Controllers\Api\Mechanic\MechanicPreferencesController::class, 'showPreferences']);
+    Route::patch('/preferences',         [\App\Http\Controllers\Api\Mechanic\MechanicPreferencesController::class, 'updatePreferences']);
+    Route::get('/working-hours',         [\App\Http\Controllers\Api\Mechanic\MechanicPreferencesController::class, 'showWorkingHours']);
+    Route::patch('/working-hours',       [\App\Http\Controllers\Api\Mechanic\MechanicPreferencesController::class, 'updateWorkingHours']);
+    Route::get('/service-areas',         [\App\Http\Controllers\Api\Mechanic\MechanicPreferencesController::class, 'showServiceAreas']);
+    Route::patch('/service-areas',       [\App\Http\Controllers\Api\Mechanic\MechanicPreferencesController::class, 'updateServiceAreas']);
+    Route::get('/availability',          [\App\Http\Controllers\Api\Mechanic\MechanicPreferencesController::class, 'showAvailability']);
+    Route::patch('/availability',        [\App\Http\Controllers\Api\Mechanic\MechanicPreferencesController::class, 'updateAvailability']);
+
+    // Phase 08.4: Assistance Requests & Active Jobs (Read-Only Retrieval)
+    Route::get('/assistance-requests',      [\App\Http\Controllers\Api\Mechanic\MechanicActivityController::class, 'assistanceRequests']);
+    Route::get('/assistance-requests/{id}', [\App\Http\Controllers\Api\Mechanic\MechanicActivityController::class, 'showAssistanceRequest']);
+    Route::get('/active-jobs',              [\App\Http\Controllers\Api\Mechanic\MechanicActivityController::class, 'activeJobs']);
+    Route::get('/active-jobs/{id}',         [\App\Http\Controllers\Api\Mechanic\MechanicActivityController::class, 'showActiveJob']);
+
+    // Phase 08.5: Job History & Historical Repair Information (Read-Only Retrieval)
+    Route::get('/job-history',              [\App\Http\Controllers\Api\Mechanic\MechanicActivityController::class, 'jobHistory']);
+    Route::get('/job-history/{id}',         [\App\Http\Controllers\Api\Mechanic\MechanicActivityController::class, 'showJobHistory']);
+
+    // Phase 08.6: Customer Reviews & Provider Replies
+    Route::get('/reviews',                  [\App\Http\Controllers\Api\Mechanic\MechanicReviewController::class, 'index']);
+    Route::get('/reviews/summary',          [\App\Http\Controllers\Api\Mechanic\MechanicReviewController::class, 'summary']);
+    Route::get('/reviews/{id}',             [\App\Http\Controllers\Api\Mechanic\MechanicReviewController::class, 'show']);
+    Route::post('/reviews/{id}/reply',      [\App\Http\Controllers\Api\Mechanic\MechanicReviewController::class, 'reply']);
 });

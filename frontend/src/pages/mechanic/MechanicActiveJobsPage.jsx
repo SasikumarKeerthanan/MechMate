@@ -22,6 +22,10 @@ export default function MechanicActiveJobsPage() {
   const {
     isDemonstrationMode,
     activeJobs,
+    activeJobsLoading,
+    activeJobsError,
+    activeJobsMeta,
+    refreshActivityData,
     completedJobs,
     cancelledJobs,
     assistanceRequests,
@@ -73,10 +77,16 @@ export default function MechanicActiveJobsPage() {
     }
 
     if (!isDemonstrationMode) {
-      setSelectedId('');
-      setUrlWarning(
-        'Live active job lookup is pending Phase 08 (backend APIs) and Phase 17 (dispatch).'
-      );
+      const activeMatch = resolveJobByIdentifier(activeJobs, reqParam);
+      if (activeMatch) {
+        setSelectedId(reqParam);
+        setUrlWarning('');
+      } else {
+        setSelectedId('');
+        setUrlWarning(
+          `No genuinely assigned active job matched "${reqParam}".`
+        );
+      }
       return;
     }
 
@@ -102,7 +112,11 @@ export default function MechanicActiveJobsPage() {
 
   const { displayedJob, isTerminal } = useMemo(() => {
     if (!isDemonstrationMode) {
-      return { displayedJob: null, isTerminal: false };
+      if (selectedId) {
+        const activeMatch = resolveJobByIdentifier(activeJobs, selectedId);
+        if (activeMatch) return { displayedJob: activeMatch, isTerminal: false };
+      }
+      return { displayedJob: activeJobs[0] || null, isTerminal: false };
     }
     if (selectedId) {
       const activeMatch = resolveJobByIdentifier(activeJobs, selectedId);
@@ -195,11 +209,21 @@ export default function MechanicActiveJobsPage() {
       ) : (
         <div className="mc-demo-banner" role="note">
           <span>
-            <strong>Active Jobs Pending Backend &amp; Maps:</strong> Live job assignment (Phase 08),
-            Google Maps navigation (Phase 16), and real-time repair progression (Phase 17) are not
-            yet connected.
+            <strong>Active Jobs (Phase 08.4 Read-Only):</strong> Assigned active jobs are loaded
+            from your Mechanic backend API. Google Maps navigation (Phase 16) and operational
+            status progression (Phase 17) remain disabled.
           </span>
-          <span className="mc-badge mc-badge--slate">Pending Phase 08 / 16 / 17</span>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="mc-btn mc-btn--secondary mc-btn--sm"
+              disabled={activeJobsLoading}
+              onClick={refreshActivityData}
+            >
+              {activeJobsLoading ? 'Refreshing...' : 'Refresh'}
+            </button>
+            <span className="mc-badge mc-badge--slate">Mutations Pending Phase 17</span>
+          </div>
         </div>
       )}
 
@@ -224,13 +248,42 @@ export default function MechanicActiveJobsPage() {
         </div>
       )}
 
+      {activeJobsMeta.has_multiple_active_jobs && !isDemonstrationMode && (
+        <div className="mc-alert mc-alert--warn" role="alert">
+          <strong>Multiple Active Jobs Detected ({activeJobsMeta.active_jobs_count}):</strong>{' '}
+          Multiple active assigned jobs exist in storage. All assigned records are preserved below:
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+            {activeJobs.map((j) => (
+              <button
+                key={j.id}
+                type="button"
+                className={`mc-btn mc-btn--sm ${
+                  displayedJob?.id === j.id ? 'mc-btn--primary' : 'mc-btn--secondary'
+                }`}
+                onClick={() => {
+                  setSelectedId(j.request_id || j.id);
+                  setSearchParams(
+                    { tab: activeTab, requestId: j.request_id || j.id },
+                    { replace: true }
+                  );
+                }}
+              >
+                {j.reference_no || j.id} ({getMechanicStatusLabel(j.status)})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Active Job Summary KPI Cards */}
       <section className="mc-kpi-grid" aria-label="Active job summary">
         <div className="mc-kpi-card" style={{ '--kpi-accent': '#2563eb', '--kpi-bg': '#eff6ff' }}>
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? stats.activeJobsCount : 'Unavailable'}
+              {stats.activeJobsCount !== null && stats.activeJobsCount !== undefined
+                ? stats.activeJobsCount
+                : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Active Jobs</div>
           </div>
@@ -240,11 +293,13 @@ export default function MechanicActiveJobsPage() {
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value" style={{ fontSize: '1.15rem' }}>
-              {!isDemonstrationMode
+              {activeJobsError
                 ? 'Unavailable'
                 : displayedJob
                   ? getMechanicStatusLabel(displayedJob.status)
-                  : 'No Active Job'}
+                  : stats.activeJobsCount === 0
+                    ? 'No Active Job'
+                    : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Current Job Status</div>
           </div>
@@ -254,11 +309,7 @@ export default function MechanicActiveJobsPage() {
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value" style={{ fontSize: '1.15rem' }}>
-              {!isDemonstrationMode
-                ? 'Unavailable'
-                : summaryCost
-                  ? formatLkr(summaryCost.estimatedCost)
-                  : 'Unavailable'}
+              {summaryCost ? formatLkr(summaryCost.estimatedCost) : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Estimated Repair Cost</div>
           </div>
@@ -268,27 +319,27 @@ export default function MechanicActiveJobsPage() {
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value" style={{ fontSize: '1.15rem' }}>
-              {!isDemonstrationMode
+              {activeJobsError
                 ? 'Unavailable'
                 : displayedJob
                   ? displayedJob.reference_no || displayedJob.id
-                  : 'None'}
+                  : stats.activeJobsCount === 0
+                    ? 'None'
+                    : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Job Reference</div>
           </div>
         </div>
       </section>
 
-      {!isDemonstrationMode ? (
+      {!isDemonstrationMode && activeJobsLoading ? (
         <section className="mc-card mc-card--padded">
-          <div className="mc-empty-state">
-            <p style={{ margin: '0 0 10px' }}>
-              Active job retrieval, map navigation, and repair status progression are disabled until
-              Phase 08, Phase 16, and Phase 17 integrations are implemented.
-            </p>
-            <Link to="/mechanic/assistance-requests" className="mc-btn mc-btn--secondary mc-btn--sm">
-              Go to Assistance Requests
-            </Link>
+          <div className="mc-empty-state">Loading assigned active jobs...</div>
+        </section>
+      ) : !isDemonstrationMode && activeJobsError ? (
+        <section className="mc-card mc-card--padded">
+          <div className="mc-alert mc-alert--error" role="alert">
+            {activeJobsError}
           </div>
         </section>
       ) : !displayedJob ? (

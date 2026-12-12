@@ -799,3 +799,83 @@ export function normalizeMechanicApiError(err, fallbackMessage = 'Request failed
     status: err?.response?.status || null,
   };
 }
+
+export function normalizeMechanicPreferencesResponse(apiPrefs) {
+  if (!apiPrefs || typeof apiPrefs !== 'object') {
+    return {
+      skills: [],
+      supported_vehicle_types: [],
+      supported_breakdown_categories: [],
+      is_configured: false,
+      preferences_updated_at: null,
+    };
+  }
+  return {
+    skills: Array.isArray(apiPrefs.skills) ? apiPrefs.skills : [],
+    supported_vehicle_types: Array.isArray(apiPrefs.supported_vehicle_types)
+      ? apiPrefs.supported_vehicle_types
+      : [],
+    supported_breakdown_categories: Array.isArray(apiPrefs.supported_breakdown_categories)
+      ? apiPrefs.supported_breakdown_categories
+      : [],
+    is_configured: Boolean(apiPrefs.is_configured),
+    preferences_updated_at: apiPrefs.preferences_updated_at || null,
+  };
+}
+
+export function normalizeMechanicWorkingHoursResponse(apiHours) {
+  const list = Array.isArray(apiHours?.working_hours) ? apiHours.working_hours : [];
+  return {
+    working_hours: list.length === 7 ? list : [],
+    timezone: apiHours?.timezone || 'Asia/Colombo',
+    is_configured: Boolean(apiHours?.is_configured && list.length === 7),
+    working_hours_updated_at: apiHours?.working_hours_updated_at || null,
+  };
+}
+
+export function normalizeMechanicServiceAreasResponse(apiArea) {
+  if (!apiArea || typeof apiArea !== 'object') {
+    return {
+      primary_district: '',
+      primary_city: '',
+      additional_areas: [],
+      service_radius_km: 15,
+      is_configured: false,
+      service_areas_updated_at: null,
+    };
+  }
+  return {
+    primary_district: apiArea.primary_district || '',
+    primary_city: apiArea.primary_city || '',
+    additional_areas: Array.isArray(apiArea.additional_areas) ? apiArea.additional_areas : [],
+    service_radius_km:
+      apiArea.service_radius_km !== null && apiArea.service_radius_km !== undefined
+        ? Number(apiArea.service_radius_km)
+        : 15,
+    is_configured: Boolean(apiArea.is_configured),
+    service_areas_updated_at: apiArea.service_areas_updated_at || null,
+  };
+}
+
+export function normalizeMechanicAvailabilityResponse(apiAvail) {
+  if (!apiAvail || typeof apiAvail !== 'object') {
+    return {
+      availability: null,
+      is_configured: false,
+      availability_updated_at: null,
+      active_job_check_known: false,
+      has_active_job: false,
+      can_set_available: false,
+      restriction_reason: null,
+    };
+  }
+  return {
+    availability: apiAvail.availability || null,
+    is_configured: Boolean(apiAvail.is_configured),
+    availability_updated_at: apiAvail.availability_updated_at || null,
+    active_job_check_known: Boolean(apiAvail.active_job_check_known),
+    has_active_job: Boolean(apiAvail.has_active_job),
+    can_set_available: Boolean(apiAvail.can_set_available),
+    restriction_reason: apiAvail.restriction_reason || null,
+  };
+}

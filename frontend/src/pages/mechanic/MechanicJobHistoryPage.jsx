@@ -36,6 +36,24 @@ export default function MechanicJobHistoryPage() {
     reviews,
     stats,
     replyToDemoReview,
+    historyLoading,
+    historyError,
+    historyJobs,
+    historyMeta,
+    historySummary,
+    historyDetailsLoading,
+    historyDetailsError,
+    selectedHistoryJob,
+    loadJobHistoryPage,
+    loadJobHistoryDetails,
+    clearSelectedHistoryJob,
+    reviewsLoading,
+    reviewsError,
+    reviewsMeta,
+    reviewSummary,
+    replySubmittingId,
+    loadReviewsPage,
+    submitReviewReply,
   } = useMechanic();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -45,6 +63,7 @@ export default function MechanicJobHistoryPage() {
 
   const [activeTab, setActiveTab] = useState(initialTab);
   const [selectedJob, setSelectedJob] = useState(null);
+  const [detailsModalOpen, setDetailsModalOpen] = useState(false);
   const [highlightedReviewId, setHighlightedReviewId] = useState('');
   const [urlWarning, setUrlWarning] = useState('');
 
@@ -59,8 +78,10 @@ export default function MechanicJobHistoryPage() {
   // Close open modals on account switch / logout
   useEffect(() => {
     setSelectedJob(null);
+    setDetailsModalOpen(false);
+    clearSelectedHistoryJob();
     setHighlightedReviewId('');
-  }, [sessionKey]);
+  }, [sessionKey, clearSelectedHistoryJob]);
 
   const canonicalCompleted = useMemo(
     () => (isDemonstrationMode ? getCanonicalCompletedJobs(completedJobs) : []),
@@ -90,9 +111,21 @@ export default function MechanicJobHistoryPage() {
     }
 
     if (!isDemonstrationMode) {
-      setUrlWarning(
-        'Live job history and customer review lookup are pending Phase 08 and Phase 18.'
-      );
+      if (reqId) {
+        setDetailsModalOpen(true);
+        loadJobHistoryDetails(reqId).then((res) => {
+          if (!res) {
+            setDetailsModalOpen(false);
+            setUrlWarning(`Historical job "${reqId}" could not be found or is unavailable.`);
+          } else {
+            setUrlWarning('');
+          }
+        });
+      } else if (revId) {
+        setActiveTab('reviews');
+        setHighlightedReviewId(revId);
+        setUrlWarning('');
+      }
       return;
     }
 
@@ -102,10 +135,12 @@ export default function MechanicJobHistoryPage() {
       if (compMatch) {
         setActiveTab('completed');
         setSelectedJob(compMatch);
+        setDetailsModalOpen(true);
         setUrlWarning('');
       } else if (cancMatch) {
         setActiveTab('cancelled');
         setSelectedJob(cancMatch);
+        setDetailsModalOpen(true);
         setUrlWarning('');
       } else {
         setUrlWarning(`Historical job "${reqId}" could not be found in this demonstration session.`);
@@ -122,15 +157,55 @@ export default function MechanicJobHistoryPage() {
         setUrlWarning(`Customer review "${revId}" could not be found or is unavailable.`);
       }
     }
-  }, [searchParams, isDemonstrationMode, canonicalCompleted, canonicalCancelled, reviews]);
+  }, [searchParams, isDemonstrationMode, canonicalCompleted, canonicalCancelled, reviews, loadJobHistoryDetails]);
 
   const dateRangeCheck = useMemo(
     () => validateDateRangeFilter(fromDate, toDate),
     [fromDate, toDate]
   );
 
+  // Fetch genuine job history in normal mode when tab/filters change
+  useEffect(() => {
+    if (isDemonstrationMode || activeTab === 'reviews' || !dateRangeCheck.valid) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    const safeSort =
+      activeTab === 'cancelled' && (sortBy === 'cost_desc' || sortBy === 'cost_asc')
+        ? 'newest'
+        : sortBy;
+    loadJobHistoryPage(
+      {
+        status: activeTab,
+        q: searchQuery.trim() || undefined,
+        vehicle_type: vehicleTypeFilter !== 'all' ? vehicleTypeFilter : undefined,
+        breakdown_category: categoryFilter !== 'all' ? categoryFilter : undefined,
+        from_date: fromDate || undefined,
+        to_date: toDate || undefined,
+        sort: safeSort,
+        limit: 20,
+      },
+      { signal: controller.signal }
+    );
+    return () => controller.abort();
+  }, [
+    isDemonstrationMode,
+    activeTab,
+    searchQuery,
+    vehicleTypeFilter,
+    categoryFilter,
+    fromDate,
+    toDate,
+    sortBy,
+    dateRangeCheck.valid,
+    loadJobHistoryPage,
+  ]);
+
   const filteredCompleted = useMemo(() => {
-    if (!isDemonstrationMode || !dateRangeCheck.valid) return [];
+    if (!dateRangeCheck.valid) return [];
+    if (!isDemonstrationMode) {
+      return activeTab === 'completed' ? historyJobs : [];
+    }
     return filterAndSortHistoricalJobs(canonicalCompleted, {
       type: 'completed',
       q: searchQuery,
@@ -142,6 +217,8 @@ export default function MechanicJobHistoryPage() {
     });
   }, [
     isDemonstrationMode,
+    activeTab,
+    historyJobs,
     canonicalCompleted,
     searchQuery,
     vehicleTypeFilter,
@@ -153,7 +230,10 @@ export default function MechanicJobHistoryPage() {
   ]);
 
   const filteredCancelled = useMemo(() => {
-    if (!isDemonstrationMode || !dateRangeCheck.valid) return [];
+    if (!dateRangeCheck.valid) return [];
+    if (!isDemonstrationMode) {
+      return activeTab === 'cancelled' ? historyJobs : [];
+    }
     const safeSort =
       sortBy === 'cost_desc' || sortBy === 'cost_asc' ? 'newest' : sortBy;
     return filterAndSortHistoricalJobs(canonicalCancelled, {
@@ -167,6 +247,8 @@ export default function MechanicJobHistoryPage() {
     });
   }, [
     isDemonstrationMode,
+    activeTab,
+    historyJobs,
     canonicalCancelled,
     searchQuery,
     vehicleTypeFilter,
@@ -203,7 +285,7 @@ export default function MechanicJobHistoryPage() {
     return reviews.find((r) => r.activity_id === targetReq) || null;
   }, [selectedJob, reviews]);
 
-  const averageRatingDisplay = !isDemonstrationMode
+  const averageRatingDisplay = !isDemonstrationMode && !stats.ratingSummary.total_available
     ? 'Unavailable'
     : stats.ratingSummary.review_count > 0 && stats.ratingSummary.average_rating != null
       ? `${stats.ratingSummary.average_rating} / 5`
@@ -223,11 +305,32 @@ export default function MechanicJobHistoryPage() {
       ) : (
         <div className="mc-demo-banner" role="note">
           <span>
-            <strong>Job History &amp; Reviews Pending Backend:</strong> Genuine historical job
-            retrieval (Phase 08) and cross-role customer review replies (Phase 18) are not yet
-            connected.
+            <strong>Job History &amp; Reviews (Live):</strong> Completed and cancelled jobs are
+            read-only; published customer reviews and provider replies are persisted to Firestore.
           </span>
-          <span className="mc-badge mc-badge--slate">Pending Phase 08 / 18</span>
+          <button
+            type="button"
+            className="mc-btn mc-btn--secondary mc-btn--sm"
+            disabled={historyLoading || activeTab === 'reviews'}
+            onClick={() => {
+              const safeSort =
+                activeTab === 'cancelled' && (sortBy === 'cost_desc' || sortBy === 'cost_asc')
+                  ? 'newest'
+                  : sortBy;
+              loadJobHistoryPage({
+                status: activeTab,
+                q: searchQuery.trim() || undefined,
+                vehicle_type: vehicleTypeFilter !== 'all' ? vehicleTypeFilter : undefined,
+                breakdown_category: categoryFilter !== 'all' ? categoryFilter : undefined,
+                from_date: fromDate || undefined,
+                to_date: toDate || undefined,
+                sort: safeSort,
+                limit: 20,
+              });
+            }}
+          >
+            {historyLoading ? 'Refreshing...' : 'Refresh'}
+          </button>
         </div>
       )}
 
@@ -237,13 +340,13 @@ export default function MechanicJobHistoryPage() {
         </div>
       )}
 
-      {/* Summary KPI Cards (Overall Demonstration State) */}
+      {/* Summary KPI Cards */}
       <section className="mc-kpi-grid" aria-label="Job history and rating summary">
         <div className="mc-kpi-card" style={{ '--kpi-accent': '#0d9488', '--kpi-bg': '#f0fdfa' }}>
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? stats.completedJobsCount : 'Unavailable'}
+              {stats.completedJobsCount !== null ? stats.completedJobsCount : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Completed Jobs</div>
           </div>
@@ -253,7 +356,7 @@ export default function MechanicJobHistoryPage() {
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? stats.cancelledJobsCount : 'Unavailable'}
+              {stats.cancelledJobsCount !== null ? stats.cancelledJobsCount : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Cancelled Jobs</div>
           </div>
@@ -273,27 +376,16 @@ export default function MechanicJobHistoryPage() {
           <span className="mc-kpi-bar" />
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? stats.ratingSummary.review_count : 'Unavailable'}
+              {isDemonstrationMode || stats.ratingSummary.total_available
+                ? (stats.ratingSummary.review_count ?? 0)
+                : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Customer Reviews</div>
           </div>
         </div>
       </section>
 
-      {!isDemonstrationMode ? (
-        <section className="mc-card mc-card--padded">
-          <div className="mc-empty-state">
-            <p style={{ margin: '0 0 12px' }}>
-              Completed jobs, cancelled jobs, and customer reviews are disabled until Phase 08 and
-              Phase 18 backend integrations are implemented.
-            </p>
-            <Link to="/mechanic/dashboard" className="mc-btn mc-btn--secondary mc-btn--sm">
-              Return to Dashboard
-            </Link>
-          </div>
-        </section>
-      ) : (
-        <>
+      <>
           {/* Internal Tabs */}
           <div className="mc-tabs" role="tablist" aria-label="Job History Sections">
             <button
@@ -303,7 +395,7 @@ export default function MechanicJobHistoryPage() {
               className={`mc-tab-btn ${activeTab === 'completed' ? 'mc-tab-btn--active' : ''}`}
               onClick={() => switchTab('completed')}
             >
-              Completed Jobs ({canonicalCompleted.length})
+              Completed Jobs ({isDemonstrationMode ? canonicalCompleted.length : (historySummary.total_available && historySummary.completed_jobs_count !== null ? historySummary.completed_jobs_count : '—')})
             </button>
             <button
               type="button"
@@ -312,7 +404,7 @@ export default function MechanicJobHistoryPage() {
               className={`mc-tab-btn ${activeTab === 'cancelled' ? 'mc-tab-btn--active' : ''}`}
               onClick={() => switchTab('cancelled')}
             >
-              Cancelled Jobs ({canonicalCancelled.length})
+              Cancelled Jobs ({isDemonstrationMode ? canonicalCancelled.length : (historySummary.total_available && historySummary.cancelled_jobs_count !== null ? historySummary.cancelled_jobs_count : '—')})
             </button>
             <button
               type="button"
@@ -321,9 +413,24 @@ export default function MechanicJobHistoryPage() {
               className={`mc-tab-btn ${activeTab === 'reviews' ? 'mc-tab-btn--active' : ''}`}
               onClick={() => switchTab('reviews')}
             >
-              Customer Reviews ({stats.ratingSummary.review_count})
+              Customer Reviews ({isDemonstrationMode
+                ? stats.ratingSummary.review_count
+                : (reviewSummary.total_available && reviewSummary.total_reviews !== null
+                    ? reviewSummary.total_reviews
+                    : '—')})
             </button>
           </div>
+
+          {!isDemonstrationMode && activeTab !== 'reviews' && historyError && (
+            <div className="mc-alert mc-alert--warn" role="alert">
+              {historyError}
+            </div>
+          )}
+          {!isDemonstrationMode && activeTab !== 'reviews' && historyMeta.is_truncated && (
+            <div className="mc-alert mc-alert--info" role="note">
+              Showing a bounded candidate set from Firestore; total historical counts are marked unavailable.
+            </div>
+          )}
 
           {activeTab !== 'reviews' && (
             <section className="mc-card mc-card--padded" aria-label="Historical job filters">
@@ -455,9 +562,15 @@ export default function MechanicJobHistoryPage() {
           {/* Completed Jobs Tab */}
           {activeTab === 'completed' && (
             <section className="mc-tab-stack" aria-label="Completed jobs list">
-              {canonicalCompleted.length === 0 ? (
+              {!isDemonstrationMode && historyLoading && filteredCompleted.length === 0 ? (
+                <div className="mc-empty-state">Loading completed jobs...</div>
+              ) : (isDemonstrationMode ? canonicalCompleted.length === 0 : filteredCompleted.length === 0) ? (
                 <div className="mc-empty-state">
-                  <p style={{ margin: '0 0 10px' }}>No completed demonstration jobs recorded yet.</p>
+                  <p style={{ margin: '0 0 10px' }}>
+                    {isDemonstrationMode
+                      ? 'No completed demonstration jobs recorded yet.'
+                      : 'No completed jobs match your criteria.'}
+                  </p>
                   <Link to="/mechanic/active-jobs" className="mc-btn mc-btn--primary mc-btn--sm">
                     Go to Active Jobs
                   </Link>
@@ -486,7 +599,7 @@ export default function MechanicJobHistoryPage() {
                             {job.breakdown_category || 'General'}
                           </div>
                           <div className="mc-list-sub" style={{ marginTop: '6px', color: '#334155' }}>
-                            {job.final_summary || job.breakdown_description || 'No summary recorded.'}
+                            {job.repair_summary || job.final_summary || job.breakdown_description || 'No summary recorded.'}
                           </div>
                           <div className="mc-list-sub" style={{ marginTop: '6px' }}>
                             Completed: {formatAsiaColomboDateTime(job.completed_at)}
@@ -500,7 +613,14 @@ export default function MechanicJobHistoryPage() {
                           <button
                             type="button"
                             className="mc-btn mc-btn--secondary mc-btn--sm"
-                            onClick={() => setSelectedJob(job)}
+                            onClick={() => {
+                              setDetailsModalOpen(true);
+                              if (isDemonstrationMode) {
+                                setSelectedJob(job);
+                              } else {
+                                loadJobHistoryDetails(job.id);
+                              }
+                            }}
                           >
                             View Details
                           </button>
@@ -508,6 +628,33 @@ export default function MechanicJobHistoryPage() {
                       </div>
                     </article>
                   ))}
+                  {!isDemonstrationMode && historyMeta.has_more && historyMeta.next_cursor && (
+                    <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                      <button
+                        type="button"
+                        className="mc-btn mc-btn--secondary mc-btn--sm"
+                        disabled={historyLoading}
+                        onClick={() =>
+                          loadJobHistoryPage(
+                            {
+                              status: 'completed',
+                              q: searchQuery.trim() || undefined,
+                              vehicle_type: vehicleTypeFilter !== 'all' ? vehicleTypeFilter : undefined,
+                              breakdown_category: categoryFilter !== 'all' ? categoryFilter : undefined,
+                              from_date: fromDate || undefined,
+                              to_date: toDate || undefined,
+                              sort: sortBy,
+                              cursor: historyMeta.next_cursor,
+                              limit: 20,
+                            },
+                            { append: true }
+                          )
+                        }
+                      >
+                        {historyLoading ? 'Loading...' : 'Load More Completed Jobs'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -516,9 +663,11 @@ export default function MechanicJobHistoryPage() {
           {/* Cancelled Jobs Tab */}
           {activeTab === 'cancelled' && (
             <section className="mc-tab-stack" aria-label="Cancelled jobs list">
-              {canonicalCancelled.length === 0 ? (
+              {!isDemonstrationMode && historyLoading && filteredCancelled.length === 0 ? (
+                <div className="mc-empty-state">Loading cancelled jobs...</div>
+              ) : (isDemonstrationMode ? canonicalCancelled.length === 0 : filteredCancelled.length === 0) ? (
                 <div className="mc-empty-state">
-                  No cancelled demonstration jobs recorded. Rejected assistance requests are excluded
+                  No cancelled jobs recorded. Rejected assistance requests are excluded
                   from cancelled repair jobs.
                 </div>
               ) : filteredCancelled.length === 0 ? (
@@ -564,7 +713,14 @@ export default function MechanicJobHistoryPage() {
                           <button
                             type="button"
                             className="mc-btn mc-btn--secondary mc-btn--sm"
-                            onClick={() => setSelectedJob(job)}
+                            onClick={() => {
+                              setDetailsModalOpen(true);
+                              if (isDemonstrationMode) {
+                                setSelectedJob(job);
+                              } else {
+                                loadJobHistoryDetails(job.id);
+                              }
+                            }}
                           >
                             View Details
                           </button>
@@ -572,6 +728,33 @@ export default function MechanicJobHistoryPage() {
                       </div>
                     </article>
                   ))}
+                  {!isDemonstrationMode && historyMeta.has_more && historyMeta.next_cursor && (
+                    <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                      <button
+                        type="button"
+                        className="mc-btn mc-btn--secondary mc-btn--sm"
+                        disabled={historyLoading}
+                        onClick={() =>
+                          loadJobHistoryPage(
+                            {
+                              status: 'cancelled',
+                              q: searchQuery.trim() || undefined,
+                              vehicle_type: vehicleTypeFilter !== 'all' ? vehicleTypeFilter : undefined,
+                              breakdown_category: categoryFilter !== 'all' ? categoryFilter : undefined,
+                              from_date: fromDate || undefined,
+                              to_date: toDate || undefined,
+                              sort: sortBy === 'cost_desc' || sortBy === 'cost_asc' ? 'newest' : sortBy,
+                              cursor: historyMeta.next_cursor,
+                              limit: 20,
+                            },
+                            { append: true }
+                          )
+                        }
+                      >
+                        {historyLoading ? 'Loading...' : 'Load More Cancelled Jobs'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -584,22 +767,41 @@ export default function MechanicJobHistoryPage() {
               completedJobs={canonicalCompleted}
               isDemonstrationMode={isDemonstrationMode}
               highlightedReviewId={highlightedReviewId}
-              onSubmitReply={replyToDemoReview}
-              onOpenRelatedJob={(job) => {
-                setSelectedJob(job);
+              reviewsLoading={reviewsLoading}
+              reviewsError={reviewsError}
+              reviewsMeta={reviewsMeta}
+              reviewSummary={reviewSummary}
+              replySubmittingId={replySubmittingId}
+              onLoadReviews={loadReviewsPage}
+              onSubmitReply={isDemonstrationMode ? replyToDemoReview : submitReviewReply}
+              onOpenRelatedJob={(jobOrId) => {
+                if (isDemonstrationMode) {
+                  setSelectedJob(jobOrId);
+                  setDetailsModalOpen(true);
+                } else if (typeof jobOrId === 'string' && jobOrId) {
+                  setDetailsModalOpen(true);
+                  loadJobHistoryDetails(jobOrId);
+                }
               }}
             />
           )}
-        </>
-      )}
+      </>
 
       <HistoricalJobDetailsModal
-        isOpen={Boolean(selectedJob)}
-        job={selectedJob}
-        relatedReview={relatedReviewForSelected}
-        onClose={() => setSelectedJob(null)}
-        onViewReview={(rv) => {
+        isOpen={detailsModalOpen}
+        job={isDemonstrationMode ? selectedJob : selectedHistoryJob}
+        loading={!isDemonstrationMode && historyDetailsLoading}
+        error={!isDemonstrationMode ? historyDetailsError : ''}
+        relatedReview={isDemonstrationMode ? relatedReviewForSelected : null}
+        onClose={() => {
+          setDetailsModalOpen(false);
           setSelectedJob(null);
+          clearSelectedHistoryJob();
+        }}
+        onViewReview={(rv) => {
+          setDetailsModalOpen(false);
+          setSelectedJob(null);
+          clearSelectedHistoryJob();
           setActiveTab('reviews');
           setHighlightedReviewId(rv.id);
           setSearchParams({ tab: 'reviews', reviewId: rv.id }, { replace: true });

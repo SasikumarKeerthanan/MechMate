@@ -25,6 +25,10 @@ export default function MechanicAssistanceRequestsPage() {
   const {
     isDemonstrationMode,
     assistanceRequests,
+    requestsLoading,
+    requestsError,
+    requestsMeta,
+    refreshActivityData,
     stats,
     acceptAssistanceRequest,
     rejectAssistanceRequest,
@@ -162,10 +166,25 @@ export default function MechanicAssistanceRequestsPage() {
       ) : (
         <div className="mc-demo-banner" role="note">
           <span>
-            <strong>Assistance Requests Pending Backend:</strong> Genuine customer request lookup,
-            acceptance, and dispatch will be integrated in Phase 08 and Phase 17.
+            <strong>Assistance Requests (Phase 08.4 Read-Only):</strong>{' '}
+            {requestsLoading
+              ? 'Checking assistance request visibility...'
+              : requestsError
+                ? requestsError
+                : requestsMeta.visibility_reason ||
+                  'Pending assistance request discovery and dispatch matching are scheduled for Phase 17.'}
           </span>
-          <span className="mc-badge mc-badge--slate">Backend Pending Phase 08 / 17</span>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="mc-btn mc-btn--secondary mc-btn--sm"
+              disabled={requestsLoading}
+              onClick={refreshActivityData}
+            >
+              {requestsLoading ? 'Refreshing...' : 'Refresh'}
+            </button>
+            <span className="mc-badge mc-badge--slate">Dispatch Pending Phase 17</span>
+          </div>
         </div>
       )}
 

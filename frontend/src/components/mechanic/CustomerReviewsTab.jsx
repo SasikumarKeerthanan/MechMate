@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   computeMechanicRatingDistribution,
   filterAndSortMechanicReviews,
@@ -20,6 +20,12 @@ export default function CustomerReviewsTab({
   highlightedReviewId,
   onSubmitReply,
   onOpenRelatedJob,
+  reviewsLoading = false,
+  reviewsError = '',
+  reviewsMeta = null,
+  reviewSummary = null,
+  replySubmittingId = null,
+  onLoadReviews = null,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [ratingFilter, setRatingFilter] = useState('all');
@@ -33,14 +39,72 @@ export default function CustomerReviewsTab({
   const [replyError, setReplyError] = useState('');
   const [replySuccess, setReplySuccess] = useState('');
 
-  const distribution = useMemo(() => computeMechanicRatingDistribution(reviews), [reviews]);
   const dateRangeCheck = useMemo(
     () => validateDateRangeFilter(fromDate, toDate),
     [fromDate, toDate]
   );
 
+  useEffect(() => {
+    if (isDemonstrationMode || !onLoadReviews || !dateRangeCheck.valid) return undefined;
+    const controller = new AbortController();
+    onLoadReviews(
+      {
+        q: searchQuery.trim() || undefined,
+        rating: ratingFilter !== 'all' ? ratingFilter : undefined,
+        reply_status: replyFilter !== 'all' ? replyFilter : undefined,
+        from_date: fromDate || undefined,
+        to_date: toDate || undefined,
+        sort: sortBy,
+        limit: 20,
+      },
+      { signal: controller.signal }
+    );
+    return () => controller.abort();
+  }, [
+    isDemonstrationMode,
+    onLoadReviews,
+    searchQuery,
+    ratingFilter,
+    replyFilter,
+    fromDate,
+    toDate,
+    sortBy,
+    dateRangeCheck.valid,
+  ]);
+
+  const distribution = useMemo(() => {
+    if (isDemonstrationMode) {
+      return computeMechanicRatingDistribution(reviews);
+    }
+    if (!reviewSummary?.total_available) {
+      return {
+        total: null,
+        average_rating: null,
+        counts: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+        percentages: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+        total_available: false,
+      };
+    }
+    const total = reviewSummary.total_reviews ?? 0;
+    const counts = reviewSummary.rating_distribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    const percentages = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    if (total > 0) {
+      [5, 4, 3, 2, 1].forEach((star) => {
+        percentages[star] = Math.round(((counts[star] || 0) / total) * 100);
+      });
+    }
+    return {
+      total,
+      average_rating: reviewSummary.average_rating,
+      counts,
+      percentages,
+      total_available: true,
+    };
+  }, [isDemonstrationMode, reviews, reviewSummary]);
+
   const filteredReviews = useMemo(() => {
     if (!dateRangeCheck.valid) return [];
+    if (!isDemonstrationMode) return Array.isArray(reviews) ? reviews : [];
     return filterAndSortMechanicReviews(reviews, {
       q: searchQuery,
       rating: ratingFilter,
@@ -49,7 +113,7 @@ export default function CustomerReviewsTab({
       replyStatus: replyFilter,
       sort: sortBy,
     });
-  }, [reviews, searchQuery, ratingFilter, fromDate, toDate, replyFilter, sortBy, dateRangeCheck.valid]);
+  }, [isDemonstrationMode, reviews, searchQuery, ratingFilter, fromDate, toDate, replyFilter, sortBy, dateRangeCheck.valid]);
 
   const clearFilters = () => {
     setSearchQuery('');
@@ -68,14 +132,15 @@ export default function CustomerReviewsTab({
     setReplySuccess('');
   };
 
-  const handleReplySubmit = (e, reviewId) => {
+  const handleReplySubmit = async (e, reviewId) => {
     e.preventDefault();
+    if (replySubmittingId) return;
     const check = validateProviderReplyPayload(replyDraft);
     if (!check.valid) {
       setReplyError(check.error);
       return;
     }
-    const res = onSubmitReply(reviewId, replyDraft);
+    const res = await onSubmitReply(reviewId, replyDraft);
     if (res?.error) {
       setReplyError(res.error);
       return;
@@ -83,11 +148,19 @@ export default function CustomerReviewsTab({
     setReplyingId(null);
     setReplyDraft('');
     setReplyError('');
-    setReplySuccess(
-      res?.isEdit
-        ? 'Demonstration reply updated locally. No live customer notification sent.'
-        : 'Demonstration reply saved locally. No live customer notification sent.'
-    );
+    if (isDemonstrationMode) {
+      setReplySuccess(
+        res?.isEdit
+          ? 'Demonstration reply updated locally. No live customer notification sent.'
+          : 'Demonstration reply saved locally. No live customer notification sent.'
+      );
+    } else {
+      setReplySuccess(
+        res?.isEdit
+          ? 'Provider reply updated and saved.'
+          : 'Provider reply published to this review.'
+      );
+    }
   };
 
   return (
@@ -102,14 +175,44 @@ export default function CustomerReviewsTab({
       <section className="mc-card">
         <div className="mc-card-head">
           <h3 className="mc-card-title">Customer Rating Breakdown</h3>
-          <span className="mc-badge mc-badge--slate">
-            {distribution.total} Published Review(s)
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span className="mc-badge mc-badge--slate">
+              {distribution.total !== null
+                ? `${distribution.total} Published Review(s)`
+                : 'Summary Unavailable'}
+            </span>
+            {!isDemonstrationMode && onLoadReviews && (
+              <button
+                type="button"
+                className="mc-btn mc-btn--secondary mc-btn--sm"
+                disabled={reviewsLoading}
+                onClick={() =>
+                  onLoadReviews({
+                    q: searchQuery.trim() || undefined,
+                    rating: ratingFilter !== 'all' ? ratingFilter : undefined,
+                    reply_status: replyFilter !== 'all' ? replyFilter : undefined,
+                    from_date: fromDate || undefined,
+                    to_date: toDate || undefined,
+                    sort: sortBy,
+                    limit: 20,
+                  })
+                }
+              >
+                {reviewsLoading ? 'Refreshing...' : 'Refresh'}
+              </button>
+            )}
+          </div>
         </div>
         <div className="mc-card-body">
-          {distribution.total === 0 ? (
+          {!isDemonstrationMode && !distribution.total_available ? (
             <div className="mc-empty-state">
-              Not Rated — No eligible published demonstration reviews yet.
+              {reviewsLoading
+                ? 'Loading customer rating summary...'
+                : 'Customer rating summary is unavailable right now.'}
+            </div>
+          ) : distribution.total === 0 ? (
+            <div className="mc-empty-state">
+              Not Rated — No eligible published reviews yet.
             </div>
           ) : (
             <div className="mc-dash-grid" style={{ alignItems: 'center' }}>
@@ -252,7 +355,8 @@ export default function CustomerReviewsTab({
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', flexWrap: 'wrap', gap: '8px' }}>
           <span className="mc-list-sub">
-            Showing {filteredReviews.length} of {distribution.total} eligible review(s)
+            Showing {filteredReviews.length}
+            {distribution.total !== null ? ` of ${distribution.total}` : ''} eligible review(s)
           </span>
           <button type="button" className="mc-btn mc-btn--secondary mc-btn--sm" onClick={clearFilters}>
             Reset Filters
@@ -260,8 +364,21 @@ export default function CustomerReviewsTab({
         </div>
       </section>
 
+      {!isDemonstrationMode && reviewsError && (
+        <div className="mc-alert mc-alert--warn" role="alert">
+          {reviewsError}
+        </div>
+      )}
+      {!isDemonstrationMode && reviewsMeta?.is_truncated && (
+        <div className="mc-alert mc-alert--info" role="note">
+          Showing a bounded review set; complete rating totals are marked unavailable.
+        </div>
+      )}
+
       {/* Review List */}
-      {filteredReviews.length === 0 ? (
+      {!isDemonstrationMode && reviewsLoading && filteredReviews.length === 0 ? (
+        <div className="mc-empty-state">Loading customer reviews...</div>
+      ) : filteredReviews.length === 0 ? (
         <div className="mc-empty-state">
           No customer reviews match the selected filters.
         </div>
@@ -269,10 +386,13 @@ export default function CustomerReviewsTab({
         <div className="mc-list">
           {filteredReviews.map((rv) => {
             const replyObj = normalizeProviderReply(rv.provider_reply, rv.provider_reply_at);
-            const relatedJob = rv.activity_id
+            const relatedJob = isDemonstrationMode && rv.activity_id
               ? completedJobs.find((j) => j.request_id === rv.activity_id || j.id === rv.activity_id)
               : null;
+            const canOpenRelatedJob = isDemonstrationMode ? Boolean(relatedJob) : Boolean(rv.activity_id && rv.job_reference);
+            const canReplyThisReview = isDemonstrationMode || Boolean(rv.can_reply);
             const isHighlighted = highlightedReviewId && highlightedReviewId === rv.id;
+            const isSubmittingThis = replySubmittingId === rv.id;
 
             return (
               <article
@@ -296,11 +416,11 @@ export default function CustomerReviewsTab({
                     <span className="mc-badge mc-badge--amber" aria-label={`Rated ${rv.rating} out of 5`}>
                       {rv.rating} / 5 {renderStars(rv.rating)}
                     </span>
-                    {relatedJob && (
+                    {canOpenRelatedJob && (
                       <button
                         type="button"
                         className="mc-btn mc-btn--secondary mc-btn--sm"
-                        onClick={() => onOpenRelatedJob(relatedJob)}
+                        onClick={() => onOpenRelatedJob(isDemonstrationMode ? relatedJob : rv.activity_id)}
                       >
                         View Related Job
                       </button>
@@ -315,7 +435,7 @@ export default function CustomerReviewsTab({
                 {replyObj && replyingId !== rv.id && (
                   <div className="mc-reply-box">
                     <div className="mc-spec-label">
-                      Mechanic Reply (Demo)
+                      {isDemonstrationMode ? 'Mechanic Reply (Demo)' : 'Mechanic Reply'}
                       {replyObj.updated_at || replyObj.replied_at
                         ? ` • ${formatAsiaColomboDateTime(replyObj.updated_at || replyObj.replied_at)}`
                         : ''}
@@ -326,19 +446,21 @@ export default function CustomerReviewsTab({
                   </div>
                 )}
 
-                {isDemonstrationMode && replyingId !== rv.id && (
+                {canReplyThisReview && replyingId !== rv.id && (
                   <div style={{ marginTop: '12px' }}>
                     <button
                       type="button"
                       className="mc-btn mc-btn--secondary mc-btn--sm"
                       onClick={() => openReplyEditor(rv)}
                     >
-                      {replyObj ? 'Edit Reply (Demo)' : 'Reply to Review (Demo)'}
+                      {replyObj
+                        ? isDemonstrationMode ? 'Edit Reply (Demo)' : 'Edit Reply'
+                        : isDemonstrationMode ? 'Reply to Review (Demo)' : 'Reply to Review'}
                     </button>
                   </div>
                 )}
 
-                {isDemonstrationMode && replyingId === rv.id && (
+                {canReplyThisReview && replyingId === rv.id && (
                   <form
                     onSubmit={(e) => handleReplySubmit(e, rv.id)}
                     noValidate
@@ -357,6 +479,7 @@ export default function CustomerReviewsTab({
                       className="mc-textarea"
                       rows={3}
                       maxLength={1000}
+                      disabled={isSubmittingThis}
                       value={replyDraft}
                       onChange={(e) => {
                         setReplyDraft(e.target.value);
@@ -365,12 +488,21 @@ export default function CustomerReviewsTab({
                       placeholder="Write a polite, professional response to the customer..."
                     />
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      <button type="submit" className="mc-btn mc-btn--primary mc-btn--sm">
-                        {replyObj ? 'Update Reply (Demo)' : 'Save Reply (Demo)'}
+                      <button
+                        type="submit"
+                        className="mc-btn mc-btn--primary mc-btn--sm"
+                        disabled={isSubmittingThis}
+                      >
+                        {isSubmittingThis
+                          ? 'Saving...'
+                          : replyObj
+                            ? isDemonstrationMode ? 'Update Reply (Demo)' : 'Update Reply'
+                            : isDemonstrationMode ? 'Save Reply (Demo)' : 'Submit Reply'}
                       </button>
                       <button
                         type="button"
                         className="mc-btn mc-btn--secondary mc-btn--sm"
+                        disabled={isSubmittingThis}
                         onClick={() => {
                           setReplyingId(null);
                           setReplyDraft('');
@@ -385,6 +517,32 @@ export default function CustomerReviewsTab({
               </article>
             );
           })}
+          {!isDemonstrationMode && reviewsMeta?.has_more && reviewsMeta?.next_cursor && onLoadReviews && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+              <button
+                type="button"
+                className="mc-btn mc-btn--secondary mc-btn--sm"
+                disabled={reviewsLoading}
+                onClick={() =>
+                  onLoadReviews(
+                    {
+                      q: searchQuery.trim() || undefined,
+                      rating: ratingFilter !== 'all' ? ratingFilter : undefined,
+                      reply_status: replyFilter !== 'all' ? replyFilter : undefined,
+                      from_date: fromDate || undefined,
+                      to_date: toDate || undefined,
+                      sort: sortBy,
+                      cursor: reviewsMeta.next_cursor,
+                      limit: 20,
+                    },
+                    { append: true }
+                  )
+                }
+              >
+                {reviewsLoading ? 'Loading...' : 'Load More Reviews'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

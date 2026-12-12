@@ -271,4 +271,27 @@ class MechanicProfileTest extends TestCase
 
         Storage::disk('local')->assertMissing($oldPath);
     }
+
+    public function test_avatar_upload_preserves_files_on_ambiguous_503_commit_outcome(): void
+    {
+        Storage::fake('local');
+        $this->bindSession($this->mechanicUser());
+        $pngBytes = $this->makeValidPngBytes(32, 32);
+
+        $serviceMock = $this->createMock(MechanicProfileServiceInterface::class);
+        $serviceMock->expects($this->once())
+            ->method('updateAvatarMetadata')
+            ->willThrowException(new HttpException(503, 'Ambiguous commit outcome'));
+        $this->app->instance(MechanicProfileServiceInterface::class, $serviceMock);
+
+        $this->withToken('valid-token')
+            ->post('/api/mechanic/profile/avatar', [
+                'avatar' => UploadedFile::fake()->createWithContent('ambiguous.png', $pngBytes),
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(503);
+
+        // Newly uploaded file is preserved when commit outcome is ambiguous (>= 500)
+        $files = Storage::disk('local')->allFiles('mechanic-avatars/uid-mech-1');
+        $this->assertCount(1, $files);
+    }
 }

@@ -156,13 +156,13 @@ export default function MechanicLayout() {
 
   const unreadCount = isDemonstrationMode ? notifications.filter((n) => !n.read).length : 0;
   const displayName = personalProfile?.full_name || user?.name || 'Mechanic';
-  const availabilityLabel = !isDemonstrationMode
-    ? 'Availability: Pending Backend'
-    : availability === 'available'
-      ? 'Available (Demo)'
-      : availability === 'busy'
-        ? 'Busy (Demo)'
-        : 'Offline (Demo)';
+  const availabilityLabel = availability === 'available'
+    ? `Available${isDemonstrationMode ? ' (Demo)' : ''}`
+    : availability === 'busy'
+      ? `Busy${isDemonstrationMode ? ' (Demo)' : ''}`
+      : availability === 'offline'
+        ? `Offline${isDemonstrationMode ? ' (Demo)' : ''}`
+        : 'Availability: Not Set';
 
   const handleLogout = async () => {
     await logout();
@@ -256,7 +256,7 @@ export default function MechanicLayout() {
 
           <div className="mc-header-right">
             <span
-              className={`mc-avail-pill ${isDemonstrationMode && availability ? `mc-avail-pill--${availability}` : ''}`}
+              className={`mc-avail-pill ${availability ? `mc-avail-pill--${availability}` : ''}`}
             >
               {availabilityLabel}
             </span>

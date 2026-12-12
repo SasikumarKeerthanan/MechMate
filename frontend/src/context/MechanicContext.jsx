@@ -14,6 +14,7 @@ import {
 } from '../services/mechanicDemoData';
 import {
   applyMechanicReviewReply,
+  buildMechanicReviewReplyPayload,
   buildPersonalProfilePatchPayload,
   buildProfessionalProfilePatchPayload,
   computeMechanicRatingSummary,
@@ -24,10 +25,21 @@ import {
   isMechanicDemoModeEnabled,
   isSameAsiaColomboDay,
   MECHANIC_ACTIVE_STATUSES,
+  normalizeActiveJobsApiResponse,
+  normalizeAssistanceRequestsApiResponse,
+  normalizeHistoricalJobPayload,
+  normalizeJobHistoryApiResponse,
   normalizeMechanicApiError,
+  normalizeMechanicAvailabilityResponse,
+  normalizeMechanicPreferencesResponse,
   normalizeMechanicProfessionalResponse,
   normalizeMechanicProfileResponse,
+  normalizeMechanicReviewPayload,
+  normalizeMechanicReviewSummaryResponse,
+  normalizeMechanicReviewsApiResponse,
+  normalizeMechanicServiceAreasResponse,
   normalizeMechanicStatus,
+  normalizeMechanicWorkingHoursResponse,
   syncAvailabilityAfterJobChange,
   validateMechanicPersonalProfile,
   validateMechanicProfessionalProfile,
@@ -111,6 +123,68 @@ export function MechanicProvider({ children }) {
   const [professionalLoading, setProfessionalLoading] = useState(false);
   const [professionalError, setProfessionalError] = useState('');
   const [avatarLoading, setAvatarLoading] = useState(false);
+  const [preferencesLoading, setPreferencesLoading] = useState(false);
+  const [preferencesError, setPreferencesError] = useState('');
+  const [preferencesConfigured, setPreferencesConfigured] = useState(DEMO_MODE_ENABLED);
+  const [workingHoursConfigured, setWorkingHoursConfigured] = useState(DEMO_MODE_ENABLED);
+  const [serviceAreaConfigured, setServiceAreaConfigured] = useState(DEMO_MODE_ENABLED);
+  const [availabilityMeta, setAvailabilityMeta] = useState(() => ({
+    is_configured: DEMO_MODE_ENABLED,
+    can_set_available: DEMO_MODE_ENABLED,
+    has_active_job: false,
+    restriction_reason: null,
+  }));
+  const [availabilityUpdating, setAvailabilityUpdating] = useState(false);
+  const availabilitySeqRef = useRef(0);
+  const [requestsLoading, setRequestsLoading] = useState(false);
+  const [requestsError, setRequestsError] = useState('');
+  const [requestsMeta, setRequestsMeta] = useState(() => ({
+    visibility_available: DEMO_MODE_ENABLED,
+    visibility_reason: null,
+    total_available: DEMO_MODE_ENABLED,
+  }));
+  const [activeJobsLoading, setActiveJobsLoading] = useState(false);
+  const [activeJobsError, setActiveJobsError] = useState('');
+  const [activeJobsMeta, setActiveJobsMeta] = useState(() => ({
+    active_jobs_count: DEMO_MODE_ENABLED ? DEMO_ACTIVE_JOBS.length : null,
+    has_multiple_active_jobs: false,
+    is_truncated: false,
+  }));
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [historyJobs, setHistoryJobs] = useState([]);
+  const [historyMeta, setHistoryMeta] = useState(() => ({
+    total: null,
+    total_available: false,
+    is_truncated: false,
+    has_more: false,
+    next_cursor: null,
+  }));
+  const [historySummary, setHistorySummary] = useState(() => ({
+    completed_jobs_count: null,
+    cancelled_jobs_count: null,
+    total_available: false,
+    is_truncated: false,
+  }));
+  const [historyDetailsLoading, setHistoryDetailsLoading] = useState(false);
+  const [historyDetailsError, setHistoryDetailsError] = useState('');
+  const [selectedHistoryJob, setSelectedHistoryJob] = useState(null);
+  const historySeqRef = useRef(0);
+  const historyDetailsSeqRef = useRef(0);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewsError, setReviewsError] = useState('');
+  const [reviewsMeta, setReviewsMeta] = useState(() => ({
+    total: null,
+    total_available: false,
+    is_truncated: false,
+    has_more: false,
+    next_cursor: null,
+  }));
+  const [reviewSummary, setReviewSummary] = useState(() =>
+    normalizeMechanicReviewSummaryResponse(null)
+  );
+  const [replySubmittingId, setReplySubmittingId] = useState(null);
+  const reviewsSeqRef = useRef(0);
   const [supportTickets, setSupportTickets] = useState(() =>
     DEMO_MODE_ENABLED
       ? DEMO_MECHANIC_SUPPORT_TICKETS.map((t) => ({ ...t, owner_session_key: sessionKey }))
@@ -123,13 +197,27 @@ export function MechanicProvider({ children }) {
       const capturedSession = activeSessionRef.current;
       setProfileLoading(true);
       setProfessionalLoading(true);
+      setPreferencesLoading(true);
+      setRequestsLoading(true);
+      setActiveJobsLoading(true);
       setProfileError('');
       setProfessionalError('');
+      setPreferencesError('');
+      setRequestsError('');
+      setActiveJobsError('');
 
       try {
-        const [profRes, proRes] = await Promise.allSettled([
+        const [profRes, proRes, prefsRes, hoursRes, areaRes, availRes, reqRes, actRes, histRes, revSumRes] = await Promise.allSettled([
           mechanicApi.getProfile({ signal }),
           mechanicApi.getProfessionalDetails({ signal }),
+          mechanicApi.getPreferences({ signal }),
+          mechanicApi.getWorkingHours({ signal }),
+          mechanicApi.getServiceAreas({ signal }),
+          mechanicApi.getAvailability({ signal }),
+          mechanicApi.getAssistanceRequests({}, { signal }),
+          mechanicApi.getActiveJobs({}, { signal }),
+          mechanicApi.getJobHistory({ limit: 20 }, { signal }),
+          mechanicApi.getReviewSummary({ signal }),
         ]);
 
         if (activeSessionRef.current !== capturedSession || signal?.aborted) return;
@@ -158,6 +246,99 @@ export function MechanicProvider({ children }) {
           setProfessionalError(
             normalizeMechanicApiError(proRes.reason, 'Unable to load professional details.').message
           );
+        }
+
+        if (prefsRes.status === 'fulfilled') {
+          const p = normalizeMechanicPreferencesResponse(prefsRes.value?.data?.preferences);
+          setSupportedSkills(p.skills);
+          setSupportedVehicleTypes(p.supported_vehicle_types);
+          setSupportedBreakdownCategories(p.supported_breakdown_categories);
+          setPreferencesConfigured(p.is_configured);
+        } else if (prefsRes.reason?.name !== 'CanceledError' && prefsRes.reason?.code !== 'ERR_CANCELED') {
+          setPreferencesError(
+            normalizeMechanicApiError(prefsRes.reason, 'Unable to load skills and preferences.').message
+          );
+        }
+
+        if (hoursRes.status === 'fulfilled') {
+          const h = normalizeMechanicWorkingHoursResponse(hoursRes.value?.data);
+          setWorkingHours(h.working_hours);
+          setWorkingHoursConfigured(h.is_configured);
+        }
+
+        if (areaRes.status === 'fulfilled') {
+          const a = normalizeMechanicServiceAreasResponse(areaRes.value?.data?.service_area);
+          setServiceArea(a);
+          setServiceAreaConfigured(a.is_configured);
+        }
+
+        if (availRes.status === 'fulfilled') {
+          const av = normalizeMechanicAvailabilityResponse(availRes.value?.data);
+          setJobState((prev) => {
+            const next = { ...prev, availability: av.availability };
+            jobStateRef.current = next;
+            return next;
+          });
+          setAvailabilityMeta({
+            is_configured: av.is_configured,
+            can_set_available: av.can_set_available,
+            has_active_job: av.has_active_job,
+            restriction_reason: av.restriction_reason,
+          });
+        }
+
+        if (reqRes.status === 'fulfilled') {
+          const rq = normalizeAssistanceRequestsApiResponse(reqRes.value?.data);
+          setJobState((prev) => {
+            const next = { ...prev, assistanceRequests: rq.requests };
+            jobStateRef.current = next;
+            return next;
+          });
+          setRequestsMeta({
+            visibility_available: rq.visibility_available,
+            visibility_reason: rq.visibility_reason,
+            total_available: rq.total_available,
+          });
+        } else if (reqRes.reason?.name !== 'CanceledError' && reqRes.reason?.code !== 'ERR_CANCELED') {
+          setRequestsError(
+            normalizeMechanicApiError(reqRes.reason, 'Unable to load assistance requests.').message
+          );
+        }
+
+        if (actRes.status === 'fulfilled') {
+          const aj = normalizeActiveJobsApiResponse(actRes.value?.data);
+          setJobState((prev) => {
+            const next = { ...prev, activeJobs: aj.active_jobs };
+            jobStateRef.current = next;
+            return next;
+          });
+          setActiveJobsMeta({
+            active_jobs_count: aj.active_jobs_count,
+            has_multiple_active_jobs: aj.has_multiple_active_jobs,
+            is_truncated: aj.is_truncated,
+          });
+        } else if (actRes.reason?.name !== 'CanceledError' && actRes.reason?.code !== 'ERR_CANCELED') {
+          setActiveJobsError(
+            normalizeMechanicApiError(actRes.reason, 'Unable to load active jobs.').message
+          );
+        }
+
+        if (histRes.status === 'fulfilled') {
+          const hs = normalizeJobHistoryApiResponse(histRes.value?.data);
+          setHistorySummary(hs.summary);
+        } else if (histRes.reason?.name !== 'CanceledError' && histRes.reason?.code !== 'ERR_CANCELED') {
+          setHistorySummary({
+            completed_jobs_count: null,
+            cancelled_jobs_count: null,
+            total_available: false,
+            is_truncated: false,
+          });
+        }
+
+        if (revSumRes.status === 'fulfilled') {
+          setReviewSummary(normalizeMechanicReviewSummaryResponse(revSumRes.value?.data?.summary));
+        } else if (revSumRes.reason?.name !== 'CanceledError' && revSumRes.reason?.code !== 'ERR_CANCELED') {
+          setReviewSummary(normalizeMechanicReviewSummaryResponse(null));
         }
 
         if (hasAvatar) {
@@ -198,6 +379,9 @@ export function MechanicProvider({ children }) {
         if (activeSessionRef.current === capturedSession && !signal?.aborted) {
           setProfileLoading(false);
           setProfessionalLoading(false);
+          setPreferencesLoading(false);
+          setRequestsLoading(false);
+          setActiveJobsLoading(false);
         }
       }
     },
@@ -230,9 +414,69 @@ export function MechanicProvider({ children }) {
     setProfileAvatarUrl(null);
     setProfileError('');
     setProfessionalError('');
+    setPreferencesError('');
     setProfileLoading(false);
     setProfessionalLoading(false);
+    setPreferencesLoading(false);
     setAvatarLoading(false);
+    setPreferencesConfigured(DEMO_MODE_ENABLED);
+    setWorkingHoursConfigured(DEMO_MODE_ENABLED);
+    setServiceAreaConfigured(DEMO_MODE_ENABLED);
+    setAvailabilityMeta({
+      is_configured: DEMO_MODE_ENABLED,
+      can_set_available: DEMO_MODE_ENABLED,
+      has_active_job: false,
+      restriction_reason: null,
+    });
+    setAvailabilityUpdating(false);
+    availabilitySeqRef.current += 1;
+    setRequestsLoading(false);
+    setRequestsError('');
+    setRequestsMeta({
+      visibility_available: DEMO_MODE_ENABLED,
+      visibility_reason: null,
+      total_available: DEMO_MODE_ENABLED,
+    });
+    setActiveJobsLoading(false);
+    setActiveJobsError('');
+    setActiveJobsMeta({
+      active_jobs_count: DEMO_MODE_ENABLED ? DEMO_ACTIVE_JOBS.length : null,
+      has_multiple_active_jobs: false,
+      is_truncated: false,
+    });
+    setHistoryLoading(false);
+    setHistoryError('');
+    setHistoryJobs([]);
+    setHistoryMeta({
+      total: null,
+      total_available: false,
+      is_truncated: false,
+      has_more: false,
+      next_cursor: null,
+    });
+    setHistorySummary({
+      completed_jobs_count: null,
+      cancelled_jobs_count: null,
+      total_available: false,
+      is_truncated: false,
+    });
+    setHistoryDetailsLoading(false);
+    setHistoryDetailsError('');
+    setSelectedHistoryJob(null);
+    historySeqRef.current += 1;
+    historyDetailsSeqRef.current += 1;
+    setReviewsLoading(false);
+    setReviewsError('');
+    setReviewsMeta({
+      total: null,
+      total_available: false,
+      is_truncated: false,
+      has_more: false,
+      next_cursor: null,
+    });
+    setReviewSummary(normalizeMechanicReviewSummaryResponse(null));
+    setReplySubmittingId(null);
+    reviewsSeqRef.current += 1;
     setSupportTickets(
       DEMO_MODE_ENABLED
         ? DEMO_MECHANIC_SUPPORT_TICKETS.map((t) => ({ ...t, owner_session_key: sessionKey }))
@@ -276,9 +520,61 @@ export function MechanicProvider({ children }) {
     (nextAvailability) =>
       runJobMutation(
         { type: 'SET_AVAILABILITY', availability: nextAvailability },
-        'Live mechanic availability updates are pending Phase 08.'
+        'Live mechanic availability updates use updateAvailabilityStatus().'
       ),
     [runJobMutation]
+  );
+
+  const updateAvailabilityStatus = useCallback(
+    async (nextAvailability) => {
+      if (DEMO_MODE_ENABLED) {
+        return setDemoAvailability(nextAvailability);
+      }
+      if (!['available', 'busy', 'offline'].includes(nextAvailability)) {
+        return { error: 'Invalid availability option.' };
+      }
+      if (availabilityUpdating) {
+        return { error: 'An availability update is already in progress.' };
+      }
+
+      const capturedSession = activeSessionRef.current;
+      const reqSeq = ++availabilitySeqRef.current;
+      setAvailabilityUpdating(true);
+
+      try {
+        const { data } = await mechanicApi.updateAvailability({ availability: nextAvailability });
+        if (
+          activeSessionRef.current !== capturedSession ||
+          availabilitySeqRef.current !== reqSeq
+        ) {
+          return { error: 'Superseded by a newer availability request.' };
+        }
+        const av = normalizeMechanicAvailabilityResponse(data);
+        setJobState((prev) => {
+          const next = { ...prev, availability: av.availability };
+          jobStateRef.current = next;
+          return next;
+        });
+        setAvailabilityMeta({
+          is_configured: av.is_configured,
+          can_set_available: av.can_set_available,
+          has_active_job: av.has_active_job,
+          restriction_reason: av.restriction_reason,
+        });
+        return { success: true, availability: av.availability };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) {
+          return { error: 'Session changed.' };
+        }
+        const parsed = normalizeMechanicApiError(err, 'Unable to update availability.');
+        return { error: parsed.message };
+      } finally {
+        if (activeSessionRef.current === capturedSession) {
+          setAvailabilityUpdating(false);
+        }
+      }
+    },
+    [setDemoAvailability, availabilityUpdating]
   );
 
   const markNotificationRead = useCallback((id) => {
@@ -671,6 +967,81 @@ export function MechanicProvider({ children }) {
     return { success: true, service_area: check.cleaned };
   }, []);
 
+  const saveSkillsAndVehicles = useCallback(
+    async (values) => {
+      if (DEMO_MODE_ENABLED) {
+        return updateDemoSkillsAndVehicles(values);
+      }
+      const check = validateMechanicSkillsAndVehicles(values);
+      if (!check.valid) return { error: check.error };
+      const capturedSession = activeSessionRef.current;
+      try {
+        const { data } = await mechanicApi.updatePreferences({
+          skills: check.cleaned.skills,
+          supported_vehicle_types: check.cleaned.vehicleTypes,
+          supported_breakdown_categories: check.cleaned.breakdownCategories,
+        });
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        const p = normalizeMechanicPreferencesResponse(data?.preferences);
+        setSupportedSkills(p.skills);
+        setSupportedVehicleTypes(p.supported_vehicle_types);
+        setSupportedBreakdownCategories(p.supported_breakdown_categories);
+        setPreferencesConfigured(p.is_configured);
+        return { success: true, ...p };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        return { error: normalizeMechanicApiError(err, 'Unable to save skills and preferences.').message };
+      }
+    },
+    [updateDemoSkillsAndVehicles]
+  );
+
+  const saveWorkingHours = useCallback(
+    async (schedule) => {
+      if (DEMO_MODE_ENABLED) {
+        return updateDemoWorkingHours(schedule);
+      }
+      const check = validateWorkingHoursSchedule(schedule);
+      if (!check.valid) return { error: check.error };
+      const capturedSession = activeSessionRef.current;
+      try {
+        const { data } = await mechanicApi.updateWorkingHours({ working_hours: check.cleaned });
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        const h = normalizeMechanicWorkingHoursResponse(data);
+        setWorkingHours(h.working_hours);
+        setWorkingHoursConfigured(h.is_configured);
+        return { success: true, ...h };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        return { error: normalizeMechanicApiError(err, 'Unable to save working hours.').message };
+      }
+    },
+    [updateDemoWorkingHours]
+  );
+
+  const saveServiceAreas = useCallback(
+    async (values) => {
+      if (DEMO_MODE_ENABLED) {
+        return updateDemoServiceArea(values);
+      }
+      const check = validateServiceAreaConfig(values);
+      if (!check.valid) return { error: check.error };
+      const capturedSession = activeSessionRef.current;
+      try {
+        const { data } = await mechanicApi.updateServiceAreas(check.cleaned);
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        const a = normalizeMechanicServiceAreasResponse(data?.service_area);
+        setServiceArea(a);
+        setServiceAreaConfigured(a.is_configured);
+        return { success: true, service_area: a };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        return { error: normalizeMechanicApiError(err, 'Unable to save service areas.').message };
+      }
+    },
+    [updateDemoServiceArea]
+  );
+
   const createDemoSupportTicket = useCallback(
     (payload) => {
       if (!DEMO_MODE_ENABLED) {
@@ -739,6 +1110,255 @@ export function MechanicProvider({ children }) {
     cancelledJobs,
   } = jobState;
 
+  const refreshActivityData = useCallback(() => {
+    if (DEMO_MODE_ENABLED || sessionKey === 'guest') return;
+    const controller = new AbortController();
+    loadLiveProfileBundle(controller.signal);
+  }, [sessionKey, loadLiveProfileBundle]);
+
+  const loadJobHistoryPage = useCallback(
+    async (params = {}, { append = false, signal } = {}) => {
+      if (DEMO_MODE_ENABLED || sessionKey === 'guest') return null;
+      const capturedSession = activeSessionRef.current;
+      const reqSeq = ++historySeqRef.current;
+      setHistoryLoading(true);
+      setHistoryError('');
+
+      try {
+        const cleanParams = {};
+        Object.entries(params || {}).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== '' && v !== 'all') {
+            cleanParams[k] = v;
+          } else if (k === 'status' && v) {
+            cleanParams[k] = v;
+          }
+        });
+        const { data } = await mechanicApi.getJobHistory(cleanParams, { signal });
+        if (
+          activeSessionRef.current !== capturedSession ||
+          historySeqRef.current !== reqSeq ||
+          signal?.aborted
+        ) {
+          return null;
+        }
+        const normalized = normalizeJobHistoryApiResponse(data);
+        setHistoryJobs((prev) => {
+          if (!append) return normalized.jobs;
+          const seen = new Set(prev.map((j) => j.id));
+          const merged = [...prev];
+          normalized.jobs.forEach((j) => {
+            if (!seen.has(j.id)) {
+              seen.add(j.id);
+              merged.push(j);
+            }
+          });
+          return merged;
+        });
+        setHistoryMeta({
+          total: normalized.total,
+          total_available: normalized.total_available,
+          is_truncated: normalized.is_truncated,
+          has_more: normalized.has_more,
+          next_cursor: normalized.next_cursor,
+        });
+        setHistorySummary(normalized.summary);
+        return normalized;
+      } catch (err) {
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+          return null;
+        }
+        if (activeSessionRef.current === capturedSession && historySeqRef.current === reqSeq) {
+          if (!append) setHistoryJobs([]);
+          setHistoryError(
+            normalizeMechanicApiError(err, 'Unable to load job history.').message
+          );
+        }
+        return null;
+      } finally {
+        if (activeSessionRef.current === capturedSession && historySeqRef.current === reqSeq) {
+          setHistoryLoading(false);
+        }
+      }
+    },
+    [sessionKey]
+  );
+
+  const loadJobHistoryDetails = useCallback(
+    async (id, { signal } = {}) => {
+      if (DEMO_MODE_ENABLED || sessionKey === 'guest' || !id) return null;
+      const capturedSession = activeSessionRef.current;
+      const reqSeq = ++historyDetailsSeqRef.current;
+      setHistoryDetailsLoading(true);
+      setHistoryDetailsError('');
+      setSelectedHistoryJob(null);
+
+      try {
+        const { data } = await mechanicApi.getJobHistoryDetails(id, { signal });
+        if (
+          activeSessionRef.current !== capturedSession ||
+          historyDetailsSeqRef.current !== reqSeq ||
+          signal?.aborted
+        ) {
+          return null;
+        }
+        const normalized = normalizeHistoricalJobPayload(data?.job);
+        if (!normalized) {
+          setHistoryDetailsError('Historical job record is unavailable.');
+          return null;
+        }
+        setSelectedHistoryJob(normalized);
+        return normalized;
+      } catch (err) {
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+          return null;
+        }
+        if (
+          activeSessionRef.current === capturedSession &&
+          historyDetailsSeqRef.current === reqSeq
+        ) {
+          setSelectedHistoryJob(null);
+          setHistoryDetailsError(
+            normalizeMechanicApiError(err, 'Historical job record could not be loaded.').message
+          );
+        }
+        return null;
+      } finally {
+        if (
+          activeSessionRef.current === capturedSession &&
+          historyDetailsSeqRef.current === reqSeq
+        ) {
+          setHistoryDetailsLoading(false);
+        }
+      }
+    },
+    [sessionKey]
+  );
+
+  const clearSelectedHistoryJob = useCallback(() => {
+    historyDetailsSeqRef.current += 1;
+    setSelectedHistoryJob(null);
+    setHistoryDetailsError('');
+    setHistoryDetailsLoading(false);
+  }, []);
+
+  const loadReviewsPage = useCallback(
+    async (params = {}, { append = false, signal } = {}) => {
+      if (DEMO_MODE_ENABLED || sessionKey === 'guest') return null;
+      const capturedSession = activeSessionRef.current;
+      const reqSeq = ++reviewsSeqRef.current;
+      setReviewsLoading(true);
+      setReviewsError('');
+
+      try {
+        const cleanParams = {};
+        Object.entries(params || {}).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== '' && v !== 'all') {
+            cleanParams[k] = v;
+          }
+        });
+        const { data } = await mechanicApi.getReviews(cleanParams, { signal });
+        if (
+          activeSessionRef.current !== capturedSession ||
+          reviewsSeqRef.current !== reqSeq ||
+          signal?.aborted
+        ) {
+          return null;
+        }
+        const normalized = normalizeMechanicReviewsApiResponse(data);
+        setReviews((prev) => {
+          if (!append) return normalized.reviews;
+          const seen = new Set(prev.map((r) => r.id));
+          const merged = [...prev];
+          normalized.reviews.forEach((r) => {
+            if (!seen.has(r.id)) {
+              seen.add(r.id);
+              merged.push(r);
+            }
+          });
+          return merged;
+        });
+        setReviewsMeta({
+          total: normalized.total,
+          total_available: normalized.total_available,
+          is_truncated: normalized.is_truncated,
+          has_more: normalized.has_more,
+          next_cursor: normalized.next_cursor,
+        });
+        setReviewSummary(normalized.summary);
+        return normalized;
+      } catch (err) {
+        if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+          return null;
+        }
+        if (activeSessionRef.current === capturedSession && reviewsSeqRef.current === reqSeq) {
+          if (!append) setReviews([]);
+          setReviewsError(
+            normalizeMechanicApiError(err, 'Unable to load customer reviews.').message
+          );
+        }
+        return null;
+      } finally {
+        if (activeSessionRef.current === capturedSession && reviewsSeqRef.current === reqSeq) {
+          setReviewsLoading(false);
+        }
+      }
+    },
+    [sessionKey]
+  );
+
+  const submitReviewReply = useCallback(
+    async (reviewId, replyText) => {
+      if (DEMO_MODE_ENABLED) {
+        return replyToDemoReview(reviewId, replyText);
+      }
+      if (sessionKey === 'guest') {
+        return { error: 'Please sign in to reply to reviews.' };
+      }
+      const check = buildMechanicReviewReplyPayload(replyText);
+      if (!check.valid) {
+        return { error: check.error };
+      }
+
+      const capturedSession = activeSessionRef.current;
+      const hadExistingReply = Boolean(
+        reviews.find((r) => r.id === reviewId)?.has_reply ||
+          reviews.find((r) => r.id === reviewId)?.provider_reply
+      );
+      setReplySubmittingId(reviewId);
+
+      try {
+        const { data } = await mechanicApi.submitReviewReply(reviewId, check.payload);
+        if (activeSessionRef.current !== capturedSession) {
+          return { error: 'Session changed.' };
+        }
+        const updated = normalizeMechanicReviewPayload(data?.review);
+        if (updated) {
+          setReviews((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        }
+        try {
+          const sumRes = await mechanicApi.getReviewSummary();
+          if (activeSessionRef.current === capturedSession) {
+            setReviewSummary(normalizeMechanicReviewSummaryResponse(sumRes.data?.summary));
+          }
+        } catch {
+          // Non-fatal: summary refresh failed; review list already updated
+        }
+        return { success: true, review: updated, isEdit: hadExistingReply };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) {
+          return { error: 'Session changed.' };
+        }
+        const parsed = normalizeMechanicApiError(err, 'Unable to save provider reply.');
+        return { error: parsed.message };
+      } finally {
+        if (activeSessionRef.current === capturedSession) {
+          setReplySubmittingId(null);
+        }
+      }
+    },
+    [sessionKey, reviews, replyToDemoReview]
+  );
+
   const stats = useMemo(() => {
     if (!DEMO_MODE_ENABLED) {
       return {
@@ -746,10 +1366,16 @@ export function MechanicProvider({ children }) {
         highPriorityCount: null,
         acceptedTodayCount: null,
         rejectedTodayCount: null,
-        activeJobsCount: null,
-        completedJobsCount: null,
-        cancelledJobsCount: null,
-        ratingSummary: { average_rating: null, review_count: 0 },
+        activeJobsCount: activeJobsError ? null : activeJobsMeta.active_jobs_count,
+        completedJobsCount: historySummary.total_available ? historySummary.completed_jobs_count : null,
+        cancelledJobsCount: historySummary.total_available ? historySummary.cancelled_jobs_count : null,
+        ratingSummary: reviewSummary.total_available
+          ? {
+              average_rating: reviewSummary.average_rating,
+              review_count: reviewSummary.total_reviews ?? 0,
+              total_available: true,
+            }
+          : { average_rating: null, review_count: null, total_available: false },
       };
     }
 
@@ -778,19 +1404,47 @@ export function MechanicProvider({ children }) {
       highPriorityCount,
       acceptedTodayCount,
       rejectedTodayCount,
-      activeJobsCount,
-      completedJobsCount,
-      cancelledJobsCount,
-      ratingSummary,
-    };
-  }, [assistanceRequests, activeJobs, completedJobs, cancelledJobs, reviews]);
+        activeJobsCount,
+        completedJobsCount,
+        cancelledJobsCount,
+        ratingSummary,
+      };
+    }, [assistanceRequests, activeJobs, completedJobs, cancelledJobs, reviews, activeJobsError, activeJobsMeta, historySummary, reviewSummary]);
 
   return (
     <MechanicContext.Provider
       value={{
         isDemonstrationMode: DEMO_MODE_ENABLED,
         availability,
+        availabilityMeta,
+        availabilityUpdating,
+        requestsLoading,
+        requestsError,
+        requestsMeta,
+        activeJobsLoading,
+        activeJobsError,
+        activeJobsMeta,
+        refreshActivityData,
+        historyLoading,
+        historyError,
+        historyJobs,
+        historyMeta,
+        historySummary,
+        historyDetailsLoading,
+        historyDetailsError,
+        selectedHistoryJob,
+        loadJobHistoryPage,
+        loadJobHistoryDetails,
+        clearSelectedHistoryJob,
+        reviewsLoading,
+        reviewsError,
+        reviewsMeta,
+        reviewSummary,
+        replySubmittingId,
+        loadReviewsPage,
+        submitReviewReply,
         setDemoAvailability,
+        updateAvailabilityStatus,
         assistanceRequests,
         activeJobs,
         completedJobs,
@@ -811,6 +1465,11 @@ export function MechanicProvider({ children }) {
         professionalLoading,
         professionalError,
         avatarLoading,
+        preferencesLoading,
+        preferencesError,
+        preferencesConfigured,
+        workingHoursConfigured,
+        serviceAreaConfigured,
         supportTickets,
         stats,
         markNotificationRead,
@@ -838,6 +1497,9 @@ export function MechanicProvider({ children }) {
         updateDemoSkillsAndVehicles,
         updateDemoWorkingHours,
         updateDemoServiceArea,
+        saveSkillsAndVehicles,
+        saveWorkingHours,
+        saveServiceAreas,
         createDemoSupportTicket,
         replyToDemoSupportTicket,
         closeDemoSupportTicket,

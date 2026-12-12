@@ -39,7 +39,9 @@ export default function MechanicProfileSettingsPage() {
   const {
     isDemonstrationMode,
     availability,
-    setDemoAvailability,
+    availabilityMeta,
+    availabilityUpdating,
+    updateAvailabilityStatus,
     personalProfile,
     professionalProfile,
     supportedSkills,
@@ -52,14 +54,19 @@ export default function MechanicProfileSettingsPage() {
     profileError,
     professionalLoading,
     professionalError,
+    preferencesLoading,
+    preferencesError,
+    preferencesConfigured,
+    workingHoursConfigured,
+    serviceAreaConfigured,
     avatarLoading,
     savePersonalProfile,
     saveProfessionalDetails,
     uploadProfileAvatar,
     deleteProfileAvatar,
-    updateDemoSkillsAndVehicles,
-    updateDemoWorkingHours,
-    updateDemoServiceArea,
+    saveSkillsAndVehicles,
+    saveWorkingHours,
+    saveServiceAreas,
   } = useMechanic();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -108,6 +115,7 @@ export default function MechanicProfileSettingsPage() {
   );
   const [skillsError, setSkillsError] = useState('');
   const [skillsDirty, setSkillsDirty] = useState(false);
+  const [skillsSaving, setSkillsSaving] = useState(false);
 
   // Availability, Working Hours & Service Area drafts
   const [availabilityError, setAvailabilityError] = useState('');
@@ -118,6 +126,7 @@ export default function MechanicProfileSettingsPage() {
   );
   const [hoursError, setHoursError] = useState('');
   const [hoursDirty, setHoursDirty] = useState(false);
+  const [hoursSaving, setHoursSaving] = useState(false);
 
   const [areaDraft, setAreaDraft] = useState(() => ({
     primary_district: serviceArea?.primary_district || 'Colombo',
@@ -128,6 +137,7 @@ export default function MechanicProfileSettingsPage() {
   const [newAreaInput, setNewAreaInput] = useState('');
   const [areaError, setAreaError] = useState('');
   const [areaDirty, setAreaDirty] = useState(false);
+  const [areaSaving, setAreaSaving] = useState(false);
 
   // Security (Genuine Firebase Password Change)
   const [currentPassword, setCurrentPassword] = useState('');
@@ -233,13 +243,13 @@ export default function MechanicProfileSettingsPage() {
   const approvalStatus = String(user?.approval_status || user?.status || 'Unknown');
   const displayName = user?.name || personalProfile?.full_name || 'Mechanic';
 
-  const availabilityLabel = !isDemonstrationMode
-    ? 'Pending Phase 08'
-    : availability === 'available'
-      ? 'Available (Demo)'
-      : availability === 'busy'
-        ? 'Busy (Demo)'
-        : 'Offline (Demo)';
+  const availabilityLabel = availability === 'available'
+    ? `Available${isDemonstrationMode ? ' (Demo)' : ''}`
+    : availability === 'busy'
+      ? `Busy${isDemonstrationMode ? ' (Demo)' : ''}`
+      : availability === 'offline'
+        ? `Offline${isDemonstrationMode ? ' (Demo)' : ''}`
+        : 'Not Configured';
 
   const handleAvatarSelect = async (e) => {
     const file = e.target.files?.[0];
@@ -366,9 +376,9 @@ export default function MechanicProfileSettingsPage() {
     setSkillsError('');
   };
 
-  const handleSkillsSave = (e) => {
+  const handleSkillsSave = async (e) => {
     e.preventDefault();
-    if (!isDemonstrationMode) return;
+    if (skillsSaving) return;
     const check = validateMechanicSkillsAndVehicles({
       skills: skillsDraft,
       vehicleTypes: vehiclesDraft,
@@ -378,32 +388,44 @@ export default function MechanicProfileSettingsPage() {
       setSkillsError(check.error);
       return;
     }
-    const res = updateDemoSkillsAndVehicles(check.cleaned);
+    setSkillsSaving(true);
+    const res = await saveSkillsAndVehicles(check.cleaned);
+    setSkillsSaving(false);
     if (res?.error) {
       setSkillsError(res.error);
       return;
     }
     setSkillsError('');
     setSkillsDirty(false);
-    showToast('Demonstration skills and vehicle preferences updated locally.');
+    showToast(
+      isDemonstrationMode
+        ? 'Demonstration skills and vehicle preferences updated locally.'
+        : 'Skills and vehicle preferences saved.'
+    );
   };
 
-  const handleHoursSave = (e) => {
+  const handleHoursSave = async (e) => {
     e.preventDefault();
-    if (!isDemonstrationMode) return;
+    if (hoursSaving) return;
     const check = validateWorkingHoursSchedule(hoursDraft);
     if (!check.valid) {
       setHoursError(check.error);
       return;
     }
-    const res = updateDemoWorkingHours(check.cleaned);
+    setHoursSaving(true);
+    const res = await saveWorkingHours(check.cleaned);
+    setHoursSaving(false);
     if (res?.error) {
       setHoursError(res.error);
       return;
     }
     setHoursError('');
     setHoursDirty(false);
-    showToast('Demonstration working hours updated locally.');
+    showToast(
+      isDemonstrationMode
+        ? 'Demonstration working hours updated locally.'
+        : 'Working hours saved.'
+    );
   };
 
   const handleAddServiceArea = () => {
@@ -422,22 +444,28 @@ export default function MechanicProfileSettingsPage() {
     setAreaDirty(true);
   };
 
-  const handleAreaSave = (e) => {
+  const handleAreaSave = async (e) => {
     e.preventDefault();
-    if (!isDemonstrationMode) return;
+    if (areaSaving) return;
     const check = validateServiceAreaConfig(areaDraft);
     if (!check.valid) {
       setAreaError(check.error);
       return;
     }
-    const res = updateDemoServiceArea(check.cleaned);
+    setAreaSaving(true);
+    const res = await saveServiceAreas(check.cleaned);
+    setAreaSaving(false);
     if (res?.error) {
       setAreaError(res.error);
       return;
     }
     setAreaError('');
     setAreaDirty(false);
-    showToast('Demonstration service areas updated locally.');
+    showToast(
+      isDemonstrationMode
+        ? 'Demonstration service areas updated locally.'
+        : 'Service areas saved.'
+    );
   };
 
   const handlePasswordSubmit = async (e) => {
@@ -494,11 +522,11 @@ export default function MechanicProfileSettingsPage() {
       ) : (
         <div className="mc-demo-banner" role="note">
           <span>
-            <strong>Profile &amp; Settings (Live Profile Active):</strong> Personal details,
-            professional details, and profile photo are connected to your Mechanic backend API.
-            Skills, working hours, service areas, and availability remain pending Phase 08.3.
+            <strong>Profile &amp; Settings (Live Profile &amp; Preferences):</strong> Personal
+            details, professional details, avatar, skills, working hours, service areas, and
+            availability are connected to the Mechanic backend API.
           </span>
-          <span className="mc-badge mc-badge--green">Phase 08.2 Connected</span>
+          <span className="mc-badge mc-badge--green">Phase 08.3 Connected</span>
         </div>
       )}
 
@@ -975,14 +1003,29 @@ export default function MechanicProfileSettingsPage() {
       {activeTab === 'skills' && (
         <form onSubmit={handleSkillsSave} noValidate className="mc-card mc-card--padded">
           <h3 className="mc-card-title" style={{ marginBottom: '8px' }}>
-            Mechanical Skills &amp; Supported Vehicles (Demo)
+            Mechanical Skills &amp; Supported Vehicles {isDemonstrationMode ? '(Demo)' : ''}
           </h3>
           <p className="mc-list-sub" style={{ marginBottom: '14px' }}>
             Select at least one mechanical skill and one supported vehicle type. These are
-            self-declared demonstration preferences and do not represent Administrator-verified
-            certifications.
+            self-declared preferences and do not represent Administrator-verified certifications.
           </p>
 
+          {preferencesLoading && (
+            <div className="mc-alert mc-alert--warn" style={{ marginBottom: '12px' }}>
+              Loading skills and supported vehicle preferences...
+            </div>
+          )}
+          {preferencesError && (
+            <div className="mc-alert mc-alert--error" style={{ marginBottom: '12px' }} role="alert">
+              {preferencesError}
+            </div>
+          )}
+          {!isDemonstrationMode && !preferencesLoading && !preferencesConfigured && (
+            <div className="mc-alert mc-alert--warn" style={{ marginBottom: '12px' }}>
+              Skills and supported vehicle types have not been configured yet. Select and save your
+              capabilities below.
+            </div>
+          )}
           {skillsError && (
             <div className="mc-alert mc-alert--error" style={{ marginBottom: '12px' }} role="alert">
               {skillsError}
@@ -998,7 +1041,7 @@ export default function MechanicProfileSettingsPage() {
                 <label key={skill} className="mc-check-item">
                   <input
                     type="checkbox"
-                    disabled={!isDemonstrationMode}
+                    disabled={preferencesLoading || skillsSaving}
                     checked={skillsDraft.includes(skill)}
                     onChange={() => toggleItem(skillsDraft, setSkillsDraft, skill, setSkillsDirty)}
                   />
@@ -1017,7 +1060,7 @@ export default function MechanicProfileSettingsPage() {
                 <label key={vt} className="mc-check-item">
                   <input
                     type="checkbox"
-                    disabled={!isDemonstrationMode}
+                    disabled={preferencesLoading || skillsSaving}
                     checked={vehiclesDraft.includes(vt)}
                     onChange={() =>
                       toggleItem(vehiclesDraft, setVehiclesDraft, vt, setSkillsDirty)
@@ -1038,7 +1081,7 @@ export default function MechanicProfileSettingsPage() {
                 <label key={cat} className="mc-check-item">
                   <input
                     type="checkbox"
-                    disabled={!isDemonstrationMode}
+                    disabled={preferencesLoading || skillsSaving}
                     checked={categoriesDraft.includes(cat)}
                     onChange={() =>
                       toggleItem(categoriesDraft, setCategoriesDraft, cat, setSkillsDirty)
@@ -1054,14 +1097,18 @@ export default function MechanicProfileSettingsPage() {
             <button
               type="submit"
               className="mc-btn mc-btn--primary"
-              disabled={!isDemonstrationMode || !skillsDirty}
+              disabled={preferencesLoading || skillsSaving || !skillsDirty}
             >
-              Save Changes (Demo)
+              {skillsSaving
+                ? 'Saving...'
+                : isDemonstrationMode
+                  ? 'Save Changes (Demo)'
+                  : 'Save Changes'}
             </button>
             <button
               type="button"
               className="mc-btn mc-btn--secondary"
-              disabled={!isDemonstrationMode || !skillsDirty}
+              disabled={preferencesLoading || skillsSaving || !skillsDirty}
               onClick={() => {
                 setSkillsDraft(supportedSkills || []);
                 setVehiclesDraft(supportedVehicleTypes || []);
@@ -1087,6 +1134,17 @@ export default function MechanicProfileSettingsPage() {
               Synchronised with the header and Dashboard. Availability cannot be set to Available
               while an active job is in progress.
             </p>
+            {!isDemonstrationMode && !availabilityMeta.is_configured && (
+              <div className="mc-alert mc-alert--warn" style={{ marginBottom: '12px' }}>
+                Availability has not been configured yet (defaults to unavailable for dispatch until
+                set).
+              </div>
+            )}
+            {availabilityMeta.restriction_reason && (
+              <div className="mc-alert mc-alert--warn" style={{ marginBottom: '12px' }}>
+                {availabilityMeta.restriction_reason}
+              </div>
+            )}
             {availabilityError && (
               <div className="mc-alert mc-alert--error" style={{ marginBottom: '12px' }} role="alert">
                 {availabilityError}
@@ -1097,13 +1155,17 @@ export default function MechanicProfileSettingsPage() {
                 <button
                   key={opt.value}
                   type="button"
-                  disabled={!isDemonstrationMode}
-                  onClick={() => {
-                    const res = setDemoAvailability(opt.value);
+                  disabled={availabilityUpdating}
+                  onClick={async () => {
+                    const res = await updateAvailabilityStatus(opt.value);
                     if (res?.error) setAvailabilityError(res.error);
                     else {
                       setAvailabilityError('');
-                      showToast(`Demonstration availability updated to ${opt.label}.`);
+                      showToast(
+                        isDemonstrationMode
+                          ? `Demonstration availability updated to ${opt.label}.`
+                          : `Availability updated to ${opt.label}.`
+                      );
                     }
                   }}
                   className={`mc-btn mc-btn--sm ${
@@ -1124,6 +1186,12 @@ export default function MechanicProfileSettingsPage() {
               Overnight schedules (closing time earlier than or equal to opening time) are not
               supported.
             </p>
+            {!isDemonstrationMode && !workingHoursConfigured && (
+              <div className="mc-alert mc-alert--warn" style={{ marginBottom: '12px' }}>
+                No working hours saved yet. Configure your schedule below and click Save Working
+                Hours.
+              </div>
+            )}
             {hoursError && (
               <div className="mc-alert mc-alert--error" style={{ marginBottom: '12px' }} role="alert">
                 {hoursError}
@@ -1135,7 +1203,7 @@ export default function MechanicProfileSettingsPage() {
                   <label style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '130px', fontWeight: 600 }}>
                     <input
                       type="checkbox"
-                      disabled={!isDemonstrationMode}
+                      disabled={hoursSaving}
                       checked={Boolean(row.enabled)}
                       onChange={(e) => {
                         const checked = e.target.checked;
@@ -1164,7 +1232,7 @@ export default function MechanicProfileSettingsPage() {
                         aria-label={`${row.day} opening time`}
                         className="mc-input"
                         style={{ width: '130px' }}
-                        disabled={!isDemonstrationMode}
+                        disabled={hoursSaving}
                         value={row.open_time}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -1181,7 +1249,7 @@ export default function MechanicProfileSettingsPage() {
                         aria-label={`${row.day} closing time`}
                         className="mc-input"
                         style={{ width: '130px' }}
-                        disabled={!isDemonstrationMode}
+                        disabled={hoursSaving}
                         value={row.close_time}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -1203,16 +1271,24 @@ export default function MechanicProfileSettingsPage() {
               <button
                 type="submit"
                 className="mc-btn mc-btn--primary"
-                disabled={!isDemonstrationMode || !hoursDirty}
+                disabled={hoursSaving || !hoursDirty}
               >
-                Save Working Hours (Demo)
+                {hoursSaving
+                  ? 'Saving...'
+                  : isDemonstrationMode
+                    ? 'Save Working Hours (Demo)'
+                    : 'Save Working Hours'}
               </button>
               <button
                 type="button"
                 className="mc-btn mc-btn--secondary"
-                disabled={!isDemonstrationMode || !hoursDirty}
+                disabled={hoursSaving || !hoursDirty}
                 onClick={() => {
-                  setHoursDraft(workingHours || []);
+                  setHoursDraft(
+                    Array.isArray(workingHours) && workingHours.length === 7
+                      ? workingHours
+                      : DAYS_OF_WEEK.map((day) => ({ day, enabled: false, open_time: '', close_time: '' }))
+                  );
                   setHoursError('');
                   setHoursDirty(false);
                 }}
@@ -1224,12 +1300,17 @@ export default function MechanicProfileSettingsPage() {
 
           <form onSubmit={handleAreaSave} noValidate className="mc-card mc-card--padded">
             <h3 className="mc-card-title" style={{ marginBottom: '8px' }}>
-              Service Areas (Demo)
+              Service Areas {isDemonstrationMode ? '(Demo)' : ''}
             </h3>
             <p className="mc-list-sub" style={{ marginBottom: '12px' }}>
-              Demonstration service-area preferences only. Map-based coverage and live dispatch
-              matching remain assigned to Phases 16 and 17.
+              Configure your primary district, city, and radius (1–200 km). Map-based coverage and
+              live dispatch matching remain assigned to Phases 16 and 17.
             </p>
+            {!isDemonstrationMode && !serviceAreaConfigured && (
+              <div className="mc-alert mc-alert--warn" style={{ marginBottom: '12px' }}>
+                Service area preferences have not been saved yet.
+              </div>
+            )}
             {areaError && (
               <div className="mc-alert mc-alert--error" style={{ marginBottom: '12px' }} role="alert">
                 {areaError}
@@ -1243,7 +1324,7 @@ export default function MechanicProfileSettingsPage() {
                 <select
                   id="mc-area-district"
                   className="mc-select"
-                  disabled={!isDemonstrationMode}
+                  disabled={areaSaving}
                   value={areaDraft.primary_district}
                   onChange={(e) => {
                     setAreaDraft((p) => ({ ...p, primary_district: e.target.value }));
@@ -1265,7 +1346,7 @@ export default function MechanicProfileSettingsPage() {
                   id="mc-area-city"
                   type="text"
                   className="mc-input"
-                  disabled={!isDemonstrationMode}
+                  disabled={areaSaving}
                   value={areaDraft.primary_city}
                   onChange={(e) => {
                     setAreaDraft((p) => ({ ...p, primary_city: e.target.value }));
@@ -1283,7 +1364,7 @@ export default function MechanicProfileSettingsPage() {
                   min="1"
                   max="200"
                   className="mc-input"
-                  disabled={!isDemonstrationMode}
+                  disabled={areaSaving}
                   value={areaDraft.service_radius_km}
                   onChange={(e) => {
                     setAreaDraft((p) => ({ ...p, service_radius_km: e.target.value }));
@@ -1303,7 +1384,7 @@ export default function MechanicProfileSettingsPage() {
                   type="text"
                   className="mc-input"
                   style={{ flex: '1 1 200px' }}
-                  disabled={!isDemonstrationMode}
+                  disabled={areaSaving}
                   value={newAreaInput}
                   onChange={(e) => setNewAreaInput(e.target.value)}
                   placeholder="e.g. Maharagama"
@@ -1311,7 +1392,7 @@ export default function MechanicProfileSettingsPage() {
                 <button
                   type="button"
                   className="mc-btn mc-btn--secondary mc-btn--sm"
-                  disabled={!isDemonstrationMode}
+                  disabled={areaSaving}
                   onClick={handleAddServiceArea}
                 >
                   Add Area
@@ -1322,22 +1403,21 @@ export default function MechanicProfileSettingsPage() {
                   {areaDraft.additional_areas.map((area) => (
                     <span key={area} className="mc-badge mc-badge--blue" style={{ gap: '6px' }}>
                       {area}
-                      {isDemonstrationMode && (
-                        <button
-                          type="button"
-                          aria-label={`Remove ${area}`}
-                          onClick={() => {
-                            setAreaDraft((p) => ({
-                              ...p,
-                              additional_areas: p.additional_areas.filter((a) => a !== area),
-                            }));
-                            setAreaDirty(true);
-                          }}
-                          style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontWeight: 700, color: 'inherit', padding: 0 }}
-                        >
-                          ×
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${area}`}
+                        disabled={areaSaving}
+                        onClick={() => {
+                          setAreaDraft((p) => ({
+                            ...p,
+                            additional_areas: p.additional_areas.filter((a) => a !== area),
+                          }));
+                          setAreaDirty(true);
+                        }}
+                        style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontWeight: 700, color: 'inherit', padding: 0 }}
+                      >
+                        ×
+                      </button>
                     </span>
                   ))}
                 </div>
@@ -1348,14 +1428,18 @@ export default function MechanicProfileSettingsPage() {
               <button
                 type="submit"
                 className="mc-btn mc-btn--primary"
-                disabled={!isDemonstrationMode || !areaDirty}
+                disabled={areaSaving || !areaDirty}
               >
-                Save Service Areas (Demo)
+                {areaSaving
+                  ? 'Saving...'
+                  : isDemonstrationMode
+                    ? 'Save Service Areas (Demo)'
+                    : 'Save Service Areas'}
               </button>
               <button
                 type="button"
                 className="mc-btn mc-btn--secondary"
-                disabled={!isDemonstrationMode || !areaDirty}
+                disabled={areaSaving || !areaDirty}
                 onClick={() => {
                   setAreaDraft(
                     serviceArea || {

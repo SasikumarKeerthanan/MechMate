@@ -229,6 +229,18 @@ final class MechanicAuth
      */
     public static function assertProviderReviewTarget(array $record, array $mechanicContext): void
     {
+        if (isset($record['target_type']) && trim((string) $record['target_type']) !== '') {
+            if (strtolower(trim((string) $record['target_type'])) !== 'mechanic') {
+                throw new HttpException(403, 'You do not have permission to access this review.');
+            }
+        }
+
+        if (isset($record['activity_type']) && trim((string) $record['activity_type']) !== '') {
+            if (strtolower(trim((string) $record['activity_type'])) !== 'mechanic_request') {
+                throw new HttpException(403, 'You do not have permission to access this review.');
+            }
+        }
+
         $reviewProviderId = self::resolveConsistentKeyGroup($record, ['provider_id', 'mechanic_id']);
         $reviewProviderUid = self::resolveConsistentKeyGroup($record, ['provider_uid', 'mechanic_uid']);
 

@@ -827,3 +827,65 @@ export function executeMechanicJobMutation(state, action, nowIso = new Date().to
       return { state, result: { error: 'Unsupported job action.' } };
   }
 }
+
+export function normalizeAssignedJobPayload(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const status = normalizeJobStatus(raw.status);
+  return {
+    ...raw,
+    id: String(raw.id || raw.request_id || ''),
+    request_id: String(raw.request_id || raw.id || ''),
+    reference_no: String(raw.reference_no || raw.id || ''),
+    status,
+    repair_notes: Array.isArray(raw.repair_notes) ? raw.repair_notes : [],
+    materials: Array.isArray(raw.materials) ? raw.materials : [],
+    status_history: Array.isArray(raw.status_history) ? raw.status_history : [],
+    estimated_price:
+      raw.estimated_price !== null && raw.estimated_price !== undefined && raw.estimated_price !== '' && Number.isFinite(Number(raw.estimated_price))
+        ? Number(raw.estimated_price)
+        : null,
+    final_price:
+      raw.final_price !== null && raw.final_price !== undefined && raw.final_price !== '' && Number.isFinite(Number(raw.final_price))
+        ? Number(raw.final_price)
+        : null,
+  };
+}
+
+export function normalizeAssistanceRequestsApiResponse(data) {
+  if (!data || typeof data !== 'object') {
+    return {
+      requests: [],
+      visibility_available: false,
+      visibility_reason: 'Assistance request visibility is unavailable.',
+      total_available: false,
+    };
+  }
+  const visibilityAvailable = Boolean(data.visibility_available);
+  return {
+    requests: visibilityAvailable && Array.isArray(data.requests) ? data.requests : [],
+    visibility_available: visibilityAvailable,
+    visibility_reason: data.visibility_reason || null,
+    total_available: Boolean(data.total_available),
+  };
+}
+
+export function normalizeActiveJobsApiResponse(data) {
+  if (!data || typeof data !== 'object') {
+    return {
+      active_jobs: [],
+      active_jobs_count: null,
+      has_multiple_active_jobs: false,
+      is_truncated: false,
+    };
+  }
+  const list = Array.isArray(data.active_jobs)
+    ? data.active_jobs.map(normalizeAssignedJobPayload).filter(Boolean)
+    : [];
+  return {
+    active_jobs: list,
+    active_jobs_count:
+      typeof data.active_jobs_count === 'number' ? data.active_jobs_count : list.length,
+    has_multiple_active_jobs: Boolean(data.has_multiple_active_jobs),
+    is_truncated: Boolean(data.is_truncated),
+  };
+}

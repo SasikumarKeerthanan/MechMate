@@ -16,7 +16,9 @@ export default function MechanicDashboard() {
   const {
     isDemonstrationMode,
     availability,
-    setDemoAvailability,
+    availabilityUpdating,
+    updateAvailabilityStatus,
+    personalProfile,
     assistanceRequests,
     activeJobs,
     completedJobs,
@@ -26,7 +28,7 @@ export default function MechanicDashboard() {
   } = useMechanic();
 
   const [availabilityWarning, setAvailabilityWarning] = useState('');
-  const firstName = (user?.name || 'Mechanic').split(' ')[0];
+  const firstName = (personalProfile?.full_name || user?.name || 'Mechanic').split(' ')[0];
   const currentActiveJob = activeJobs[0] || null;
   const publishedReviews = reviews.filter(
     (r) => String(r?.status || '').toLowerCase() === 'published' && !r?.flagged
@@ -65,7 +67,7 @@ export default function MechanicDashboard() {
     return items.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp))).slice(0, 5);
   }, [isDemonstrationMode, assistanceRequests, activeJobs, completedJobs, cancelledJobs]);
 
-  const ratingDisplay = !isDemonstrationMode
+  const ratingDisplay = !isDemonstrationMode && !stats.ratingSummary.total_available
     ? 'Unavailable'
     : stats.ratingSummary.review_count > 0 && stats.ratingSummary.average_rating != null
       ? `${stats.ratingSummary.average_rating} / 5`
@@ -109,33 +111,30 @@ export default function MechanicDashboard() {
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
           <span style={{ fontSize: '0.78rem', color: '#cbd5e1', fontWeight: 600 }}>
-            {isDemonstrationMode ? 'Availability (Demo Only)' : 'Availability Status'}
+            {isDemonstrationMode ? 'Availability (Demo Only)' : 'Operational Availability'}
           </span>
-          {isDemonstrationMode ? (
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {MECHANIC_AVAILABILITY_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => {
-                    const res = setDemoAvailability(opt.value);
-                    if (res?.error) {
-                      setAvailabilityWarning(res.error);
-                    } else {
-                      setAvailabilityWarning('');
-                    }
-                  }}
-                  className={`mc-btn mc-btn--sm ${
-                    availability === opt.value ? 'mc-btn--primary' : 'mc-btn--secondary'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <span className="mc-badge mc-badge--slate">Not configured (Pending Phase 08)</span>
-          )}
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {MECHANIC_AVAILABILITY_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={availabilityUpdating}
+                onClick={async () => {
+                  const res = await updateAvailabilityStatus(opt.value);
+                  if (res?.error) {
+                    setAvailabilityWarning(res.error);
+                  } else {
+                    setAvailabilityWarning('');
+                  }
+                }}
+                className={`mc-btn mc-btn--sm ${
+                  availability === opt.value ? 'mc-btn--primary' : 'mc-btn--secondary'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -167,7 +166,7 @@ export default function MechanicDashboard() {
           </span>
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? stats.activeJobsCount : 'Unavailable'}
+              {stats.activeJobsCount !== null ? stats.activeJobsCount : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Active Jobs</div>
           </div>
@@ -183,7 +182,7 @@ export default function MechanicDashboard() {
           </span>
           <div>
             <div className="mc-kpi-value">
-              {isDemonstrationMode ? stats.completedJobsCount : 'Unavailable'}
+              {stats.completedJobsCount !== null ? stats.completedJobsCount : 'Unavailable'}
             </div>
             <div className="mc-kpi-label">Completed Jobs</div>
           </div>
@@ -199,7 +198,7 @@ export default function MechanicDashboard() {
           <div>
             <div className="mc-kpi-value">{ratingDisplay}</div>
             <div className="mc-kpi-label">
-              Customer Rating{isDemonstrationMode && stats.ratingSummary.review_count > 0 ? ` (${stats.ratingSummary.review_count})` : ''}
+              Customer Rating{(isDemonstrationMode || stats.ratingSummary.total_available) && stats.ratingSummary.review_count > 0 ? ` (${stats.ratingSummary.review_count})` : ''}
             </div>
           </div>
         </Link>

@@ -1,7 +1,7 @@
 # MechMate – Mechanic Backend & Firestore Integration Requirements (Phase 08 / 17 / 18 Proposals)
 
 > [!NOTE]
-> All endpoints, payloads, and Firestore structures below are **proposals** derived from the completed Phase 07 Mechanic frontend. None of these Mechanic business endpoints or collections have been created yet.
+> **Implementation Progress:** Phases `08.1` (`MechanicAuth`), `08.2` (7 profile/professional/avatar endpoints), `08.3` (8 preferences/working-hours/service-areas/availability endpoints), `08.4` (4 read-only assistance request & active job retrieval endpoints), `08.5` (2 read-only job history endpoints), and `08.6` (4 customer review & transactional provider reply endpoints) are now implemented (`25` Mechanic endpoints total). Section `1.6` (support tickets), `1.1` (full Dashboard summary), and Phase 17/18 operational mutations below remain proposals.
 
 ## 1. Proposed Mechanic API Contracts
 All proposed endpoints require `firebase.auth`, `role:Mechanic`, verified email (`email_verified === true`), and approved provider status (`status` and `approval_status` in `['approved', 'active']`).

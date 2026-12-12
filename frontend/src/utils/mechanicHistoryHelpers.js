@@ -387,3 +387,211 @@ export function applyMechanicReviewReply(
 export function formatHistoricalTimestamp(ts) {
   return formatAsiaColomboDateTime(ts);
 }
+
+function parseFiniteNonNegativeMoney(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return num;
+}
+
+export function normalizeHistoricalJobPayload(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const status = normalizeJobStatus(raw.status);
+  if (!['completed', 'cancelled'].includes(status)) return null;
+
+  const id = String(raw.id || raw.request_id || '').trim();
+  const requestId = String(raw.request_id || raw.id || '').trim();
+  if (!id && !requestId) return null;
+
+  return {
+    ...raw,
+    id: id || requestId,
+    request_id: requestId || id,
+    reference_no: String(raw.reference_no || id || requestId),
+    status,
+    vehicle_snapshot: raw.vehicle_snapshot && typeof raw.vehicle_snapshot === 'object' ? raw.vehicle_snapshot : {},
+    repair_summary: raw.repair_summary ?? raw.final_summary ?? null,
+    final_summary: raw.final_summary ?? raw.repair_summary ?? null,
+    repair_notes: Array.isArray(raw.repair_notes) ? raw.repair_notes : [],
+    materials: Array.isArray(raw.materials) ? raw.materials : [],
+    status_history: Array.isArray(raw.status_history) ? raw.status_history : [],
+    material_subtotal: parseFiniteNonNegativeMoney(raw.material_subtotal),
+    labour_charge: parseFiniteNonNegativeMoney(raw.labour_charge),
+    other_charges: parseFiniteNonNegativeMoney(raw.other_charges),
+    estimated_price: parseFiniteNonNegativeMoney(raw.estimated_price),
+    final_price: parseFiniteNonNegativeMoney(raw.final_price),
+    currency: String(raw.currency || 'LKR'),
+    completed_at: status === 'completed' ? (raw.completed_at ?? null) : null,
+    cancelled_at: status === 'cancelled' ? (raw.cancelled_at ?? null) : null,
+    cancellation_reason: status === 'cancelled' ? (raw.cancellation_reason ?? null) : null,
+    cancelled_from_status: status === 'cancelled' && raw.cancelled_from_status
+      ? normalizeJobStatus(raw.cancelled_from_status)
+      : null,
+    cancelled_by_role: status === 'cancelled' ? (raw.cancelled_by_role ?? null) : null,
+    is_read_only: true,
+  };
+}
+
+export function normalizeJobHistoryApiResponse(data) {
+  if (!data || typeof data !== 'object') {
+    return {
+      jobs: [],
+      total: null,
+      total_available: false,
+      is_truncated: false,
+      has_more: false,
+      next_cursor: null,
+      summary: {
+        completed_jobs_count: null,
+        cancelled_jobs_count: null,
+        total_available: false,
+        is_truncated: false,
+      },
+    };
+  }
+
+  const jobs = Array.isArray(data.jobs)
+    ? data.jobs.map(normalizeHistoricalJobPayload).filter(Boolean)
+    : [];
+  const isTruncated = Boolean(data.is_truncated);
+  const totalAvailable = Boolean(data.total_available) && !isTruncated;
+  const rawSummary = data.summary && typeof data.summary === 'object' ? data.summary : {};
+
+  return {
+    jobs,
+    total: totalAvailable && typeof data.total === 'number' ? data.total : null,
+    total_available: totalAvailable,
+    is_truncated: isTruncated,
+    has_more: Boolean(data.has_more),
+    next_cursor: data.next_cursor || null,
+    summary: {
+      completed_jobs_count:
+        totalAvailable && typeof rawSummary.completed_jobs_count === 'number'
+          ? rawSummary.completed_jobs_count
+          : null,
+      cancelled_jobs_count:
+        totalAvailable && typeof rawSummary.cancelled_jobs_count === 'number'
+          ? rawSummary.cancelled_jobs_count
+          : null,
+      total_available: totalAvailable,
+      is_truncated: isTruncated,
+    },
+  };
+}
+
+export function normalizeMechanicReviewPayload(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || raw.doc_id || '').trim();
+  const ratingNum = Number(raw.rating);
+  if (!id || !Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) return null;
+
+  const replyObj = normalizeProviderReply(raw.provider_reply, raw.provider_reply_at);
+
+  return {
+    ...raw,
+    id,
+    activity_type: raw.activity_type || null,
+    activity_id: raw.activity_id || null,
+    job_reference: raw.job_reference || null,
+    reviewer_display_name: String(raw.reviewer_display_name || raw.user || raw.customer_name || 'Vehicle Owner'),
+    rating: ratingNum,
+    title: String(raw.title || ''),
+    comment: String(raw.comment || ''),
+    status: String(raw.status || 'published').toLowerCase(),
+    provider_reply: replyObj,
+    provider_reply_at: replyObj?.replied_at || null,
+    has_reply: Boolean(replyObj),
+    can_reply: Boolean(raw.can_reply),
+    created_at: raw.created_at || null,
+    updated_at: raw.updated_at || null,
+  };
+}
+
+export function normalizeMechanicReviewSummaryResponse(rawSummary) {
+  if (!rawSummary || typeof rawSummary !== 'object') {
+    return {
+      total_reviews: null,
+      average_rating: null,
+      rating_distribution: null,
+      replied_count: null,
+      unreplied_count: null,
+      total_available: false,
+      is_truncated: false,
+    };
+  }
+  const isTruncated = Boolean(rawSummary.is_truncated);
+  const totalAvailable = Boolean(rawSummary.total_available) && !isTruncated;
+  if (!totalAvailable) {
+    return {
+      total_reviews: null,
+      average_rating: null,
+      rating_distribution: null,
+      replied_count: null,
+      unreplied_count: null,
+      total_available: false,
+      is_truncated: isTruncated,
+    };
+  }
+
+  const total = typeof rawSummary.total_reviews === 'number' ? rawSummary.total_reviews : 0;
+  const avg =
+    total > 0 && typeof rawSummary.average_rating === 'number' && Number.isFinite(rawSummary.average_rating)
+      ? Math.round(rawSummary.average_rating * 10) / 10
+      : null;
+
+  return {
+    total_reviews: total,
+    average_rating: avg,
+    rating_distribution: rawSummary.rating_distribution && typeof rawSummary.rating_distribution === 'object'
+      ? rawSummary.rating_distribution
+      : { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+    replied_count: typeof rawSummary.replied_count === 'number' ? rawSummary.replied_count : 0,
+    unreplied_count: typeof rawSummary.unreplied_count === 'number' ? rawSummary.unreplied_count : 0,
+    total_available: true,
+    is_truncated: false,
+  };
+}
+
+export function normalizeMechanicReviewsApiResponse(data) {
+  if (!data || typeof data !== 'object') {
+    return {
+      reviews: [],
+      total: null,
+      total_available: false,
+      is_truncated: false,
+      has_more: false,
+      next_cursor: null,
+      summary: normalizeMechanicReviewSummaryResponse(null),
+    };
+  }
+
+  const reviews = Array.isArray(data.reviews)
+    ? data.reviews.map(normalizeMechanicReviewPayload).filter(Boolean)
+    : [];
+  const summary = normalizeMechanicReviewSummaryResponse(data.summary);
+  const isTruncated = Boolean(data.is_truncated) || summary.is_truncated;
+  const totalAvailable = Boolean(data.total_available) && !isTruncated;
+
+  return {
+    reviews,
+    total: totalAvailable && typeof data.total === 'number' ? data.total : null,
+    total_available: totalAvailable,
+    is_truncated: isTruncated,
+    has_more: Boolean(data.has_more),
+    next_cursor: data.next_cursor || null,
+    summary,
+  };
+}
+
+export function buildMechanicReviewReplyPayload(replyText) {
+  const check = validateProviderReplyPayload(replyText);
+  if (!check.valid) {
+    return { valid: false, payload: null, error: check.error };
+  }
+  return {
+    valid: true,
+    payload: { reply: check.text },
+    error: null,
+  };
+}

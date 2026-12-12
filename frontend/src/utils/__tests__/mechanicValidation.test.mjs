@@ -49,6 +49,19 @@ import {
   normalizeMechanicProfileResponse,
   normalizeMechanicProfessionalResponse,
   normalizeMechanicApiError,
+  normalizeMechanicPreferencesResponse,
+  normalizeMechanicWorkingHoursResponse,
+  normalizeMechanicServiceAreasResponse,
+  normalizeMechanicAvailabilityResponse,
+  normalizeAssignedJobPayload,
+  normalizeAssistanceRequestsApiResponse,
+  normalizeActiveJobsApiResponse,
+  normalizeHistoricalJobPayload,
+  normalizeJobHistoryApiResponse,
+  normalizeMechanicReviewPayload,
+  normalizeMechanicReviewSummaryResponse,
+  normalizeMechanicReviewsApiResponse,
+  buildMechanicReviewReplyPayload,
 } from '../mechanicValidation.js';
 
 test('Phase 07.1: Mechanic demonstration mode requires both DEV and VITE_ENABLE_MECHANIC_DEMO=true', () => {
@@ -923,4 +936,176 @@ test('Phase 08.2: Profile API payload allowlisting, response normalization, and 
   });
   assert.equal(parsedErr.status, 422);
   assert.equal(parsedErr.fieldErrors.phone, 'Invalid Sri Lankan phone number.');
+});
+
+test('Phase 08.3: Preferences, working hours, service areas, and availability response normalization', () => {
+  const unconfiguredPrefs = normalizeMechanicPreferencesResponse(null);
+  assert.equal(unconfiguredPrefs.is_configured, false);
+  assert.deepEqual(unconfiguredPrefs.skills, []);
+
+  const unconfiguredHours = normalizeMechanicWorkingHoursResponse({ working_hours: [], is_configured: false });
+  assert.equal(unconfiguredHours.is_configured, false);
+  assert.equal(unconfiguredHours.timezone, 'Asia/Colombo');
+
+  const area = normalizeMechanicServiceAreasResponse({
+    primary_district: 'Colombo',
+    primary_city: 'Nugegoda',
+    additional_areas: ['Kohuwala'],
+    service_radius_km: 25,
+    is_configured: true,
+  });
+  assert.equal(area.is_configured, true);
+  assert.equal(area.service_radius_km, 25);
+
+  const blockedAvail = normalizeMechanicAvailabilityResponse({
+    availability: 'busy',
+    is_configured: true,
+    active_job_check_known: true,
+    has_active_job: true,
+    can_set_available: false,
+    restriction_reason: 'Active job in progress.',
+  });
+  assert.equal(blockedAvail.availability, 'busy');
+  assert.equal(blockedAvail.can_set_available, false);
+  assert.equal(blockedAvail.restriction_reason, 'Active job in progress.');
+
+  const unconfiguredAvail = normalizeMechanicAvailabilityResponse(null);
+  assert.equal(unconfiguredAvail.availability, null);
+  assert.equal(unconfiguredAvail.can_set_available, false);
+});
+
+test('Phase 08.4: assistance requests fail closed when visibility_available is false', () => {
+  const normalized = normalizeAssistanceRequestsApiResponse({
+    requests: [{ id: 'mr-should-not-leak' }],
+    visibility_available: false,
+    visibility_reason: 'Pending customer requests await Phase 17 dispatch.',
+    total_available: false,
+    total: 0,
+    has_more: false,
+    next_cursor: null,
+  });
+
+  assert.equal(normalized.visibility_available, false);
+  assert.equal(normalized.requests.length, 0);
+  assert.equal(normalized.total_available, false);
+  assert.match(normalized.visibility_reason, /Phase 17/);
+});
+
+test('Phase 08.4: assigned job payload preserves 0 vs null costs and multi-job metadata', () => {
+  const zeroCostJob = normalizeAssignedJobPayload({
+    id: 'mr-100',
+    status: 'in_progress',
+    vehicle_snapshot: { make: 'Toyota', model: 'Corolla', year: 2019 },
+    estimated_price: 0,
+    final_price: null,
+    currency: 'LKR',
+  });
+  assert.equal(zeroCostJob.estimated_price, 0);
+  assert.equal(zeroCostJob.final_price, null);
+  assert.equal(zeroCostJob.vehicle_snapshot.make, 'Toyota');
+
+  const activeJobs = normalizeActiveJobsApiResponse({
+    active_jobs: [
+      { id: 'mr-100', status: 'in_progress', estimated_price: 0, final_price: null },
+      { id: 'mr-101', status: 'accepted', estimated_price: 5500, final_price: 6000 },
+    ],
+    active_jobs_count: 2,
+    has_multiple_active_jobs: true,
+    is_truncated: false,
+    has_more: false,
+    next_cursor: null,
+  });
+
+  assert.equal(activeJobs.active_jobs.length, 2);
+  assert.equal(activeJobs.active_jobs_count, 2);
+  assert.equal(activeJobs.has_multiple_active_jobs, true);
+  assert.equal(activeJobs.is_truncated, false);
+  assert.equal(activeJobs.active_jobs[0].estimated_price, 0);
+  assert.equal(activeJobs.active_jobs[0].final_price, null);
+  assert.equal(activeJobs.active_jobs[1].estimated_price, 5500);
+});
+
+test('Phase 08.5: historical job normalization excludes rejected/active, preserves 0 vs null costs, and handles truncation', () => {
+  assert.equal(normalizeHistoricalJobPayload({ id: 'r1', status: 'rejected' }), null);
+  assert.equal(normalizeHistoricalJobPayload({ id: 'r2', status: 'in_progress' }), null);
+  assert.equal(normalizeHistoricalJobPayload({ id: 'r3', status: 'unknown' }), null);
+
+  const comp = normalizeHistoricalJobPayload({
+    id: 'hist-1',
+    status: 'completed',
+    estimated_price: 0,
+    final_price: 0,
+    labour_charge: null,
+    other_charges: 'NaN',
+    completed_at: '2026-12-10T18:45:00.500Z',
+  });
+  assert.equal(comp.is_read_only, true);
+  assert.equal(comp.estimated_price, 0);
+  assert.equal(comp.final_price, 0);
+  assert.equal(comp.labour_charge, null);
+  assert.equal(comp.other_charges, null);
+
+  const truncatedRes = normalizeJobHistoryApiResponse({
+    jobs: [
+      comp,
+      { id: 'hist-rej', status: 'rejected' },
+      { id: 'hist-canc', status: 'cancelled', cancellation_reason: 'Owner towed', cancelled_from_status: 'en_route' },
+    ],
+    total: 2,
+    total_available: false,
+    is_truncated: true,
+    has_more: true,
+    next_cursor: 'hist-canc',
+    summary: { completed_jobs_count: 1, cancelled_jobs_count: 1, total_available: false, is_truncated: true },
+  });
+
+  assert.equal(truncatedRes.jobs.length, 2);
+  assert.equal(truncatedRes.is_truncated, true);
+  assert.equal(truncatedRes.total_available, false);
+  assert.equal(truncatedRes.total, null);
+  assert.equal(truncatedRes.summary.completed_jobs_count, null);
+  assert.equal(truncatedRes.summary.cancelled_jobs_count, null);
+  assert.equal(truncatedRes.jobs[1].cancelled_from_status, 'en_route');
+});
+
+test('Phase 08.6: review normalization, summary truncation, and reply payload allowlist', () => {
+  assert.equal(normalizeMechanicReviewPayload({ id: 'r1', rating: 6 }), null);
+  assert.equal(normalizeMechanicReviewPayload({ id: 'r2', rating: 4.5 }), null);
+
+  const strReview = normalizeMechanicReviewPayload({
+    id: 'rev-1',
+    rating: 5,
+    comment: 'Great service.',
+    provider_reply: 'Thank you!',
+    provider_reply_at: '2026-12-10T12:00:00Z',
+    can_reply: true,
+  });
+  assert.equal(strReview.has_reply, true);
+  assert.equal(strReview.provider_reply.text, 'Thank you!');
+  assert.equal(strReview.can_reply, true);
+
+  const emptySummary = normalizeMechanicReviewSummaryResponse({
+    total_reviews: 0,
+    average_rating: null,
+    total_available: true,
+    is_truncated: false,
+  });
+  assert.equal(emptySummary.total_reviews, 0);
+  assert.equal(emptySummary.average_rating, null);
+
+  const truncatedReviews = normalizeMechanicReviewsApiResponse({
+    reviews: [strReview],
+    total: 1,
+    total_available: false,
+    is_truncated: true,
+    summary: { total_reviews: 1, average_rating: 5, total_available: false, is_truncated: true },
+  });
+  assert.equal(truncatedReviews.total, null);
+  assert.equal(truncatedReviews.summary.total_available, false);
+  assert.equal(truncatedReviews.summary.average_rating, null);
+
+  assert.equal(buildMechanicReviewReplyPayload('   ').valid, false);
+  assert.deepEqual(buildMechanicReviewReplyPayload('  Thank you for choosing us!  ').payload, {
+    reply: 'Thank you for choosing us!',
+  });
 });

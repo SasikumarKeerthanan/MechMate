@@ -11,6 +11,8 @@ import {
 export default function HistoricalJobDetailsModal({
   isOpen,
   job,
+  loading = false,
+  error = '',
   relatedReview,
   onClose,
   onViewReview,
@@ -24,7 +26,45 @@ export default function HistoricalJobDetailsModal({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen || !job) return null;
+  if (!isOpen) return null;
+
+  if (loading || error || !job) {
+    return (
+      <div
+        className="mc-modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mc-hist-modal-title"
+      >
+        <div className="mc-modal" style={{ maxWidth: '640px' }}>
+          <div className="mc-modal-head">
+            <div>
+              <h2 id="mc-hist-modal-title" className="mc-modal-title">
+                Historical Job Record (Read-Only)
+              </h2>
+            </div>
+            <button
+              type="button"
+              className="mc-modal-close"
+              onClick={onClose}
+              aria-label="Close historical job details"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="mc-modal-body">
+            {loading ? (
+              <div className="mc-empty-state">Loading historical job record...</div>
+            ) : (
+              <div className="mc-alert mc-alert--warn" role="alert">
+                {error || 'Historical job record is unavailable.'}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const status = normalizeJobStatus(job.status);
   const isCompleted = status === 'completed';
