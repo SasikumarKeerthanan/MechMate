@@ -48,10 +48,15 @@ export default function MechanicProfileSettingsPage() {
     workingHours,
     serviceArea,
     profileAvatarUrl,
-    updateDemoPersonalProfile,
-    setDemoProfileAvatar,
-    removeDemoProfileAvatar,
-    updateDemoProfessionalProfile,
+    profileLoading,
+    profileError,
+    professionalLoading,
+    professionalError,
+    avatarLoading,
+    savePersonalProfile,
+    saveProfessionalDetails,
+    uploadProfileAvatar,
+    deleteProfileAvatar,
     updateDemoSkillsAndVehicles,
     updateDemoWorkingHours,
     updateDemoServiceArea,
@@ -75,6 +80,8 @@ export default function MechanicProfileSettingsPage() {
   }));
   const [personalErrors, setPersonalErrors] = useState({});
   const [personalDirty, setPersonalDirty] = useState(false);
+  const [personalSaving, setPersonalSaving] = useState(false);
+  const [personalSubmitError, setPersonalSubmitError] = useState('');
   const [avatarError, setAvatarError] = useState('');
   const avatarInputRef = useRef(null);
 
@@ -90,6 +97,8 @@ export default function MechanicProfileSettingsPage() {
   }));
   const [profErrors, setProfErrors] = useState({});
   const [profDirty, setProfDirty] = useState(false);
+  const [profSaving, setProfSaving] = useState(false);
+  const [profSubmitError, setProfSubmitError] = useState('');
 
   // Skills & Vehicles draft
   const [skillsDraft, setSkillsDraft] = useState(() => supportedSkills || []);
@@ -232,40 +241,67 @@ export default function MechanicProfileSettingsPage() {
         ? 'Busy (Demo)'
         : 'Offline (Demo)';
 
-  const handleAvatarSelect = (e) => {
+  const handleAvatarSelect = async (e) => {
     const file = e.target.files?.[0];
     if (e.target) e.target.value = '';
-    if (!file || !isDemonstrationMode) return;
+    if (!file || avatarLoading) return;
     const check = validateMechanicProfileImageFile(file);
     if (!check.valid) {
       setAvatarError(check.error);
       return;
     }
-    const res = setDemoProfileAvatar(file);
+    const res = await uploadProfileAvatar(file);
     if (res?.error) {
       setAvatarError(res.error);
       return;
     }
     setAvatarError('');
-    showToast('Demonstration profile photo updated locally (temporary browser preview only).');
+    showToast(
+      isDemonstrationMode
+        ? 'Demonstration profile photo updated locally (temporary browser preview only).'
+        : 'Profile photo uploaded and saved securely.'
+    );
   };
 
-  const handlePersonalSave = (e) => {
+  const handleAvatarRemove = async () => {
+    if (avatarLoading) return;
+    const res = await deleteProfileAvatar();
+    if (res?.error) {
+      setAvatarError(res.error);
+      return;
+    }
+    setAvatarError('');
+    showToast(
+      isDemonstrationMode
+        ? 'Demonstration profile photo removed.'
+        : 'Profile photo removed.'
+    );
+  };
+
+  const handlePersonalSave = async (e) => {
     e.preventDefault();
-    if (!isDemonstrationMode) return;
+    if (personalSaving) return;
+    setPersonalSubmitError('');
     const check = validateMechanicPersonalProfile(personalDraft);
     if (!check.valid) {
       setPersonalErrors(check.errors);
       return;
     }
-    const res = updateDemoPersonalProfile(personalDraft);
+    setPersonalSaving(true);
+    const res = await savePersonalProfile(personalDraft);
+    setPersonalSaving(false);
     if (res?.error) {
       setPersonalErrors(res.errors || {});
+      setPersonalSubmitError(res.error);
       return;
     }
     setPersonalErrors({});
     setPersonalDirty(false);
-    showToast('Demonstration personal details updated locally (not persisted to Firestore).');
+    showToast(
+      isDemonstrationMode
+        ? 'Demonstration personal details updated locally (not persisted to Firestore).'
+        : 'Personal details saved to your Mechanic profile.'
+    );
   };
 
   const handlePersonalCancel = () => {
@@ -278,25 +314,34 @@ export default function MechanicProfileSettingsPage() {
       postal_code: personalProfile?.postal_code || '',
     });
     setPersonalErrors({});
+    setPersonalSubmitError('');
     setPersonalDirty(false);
   };
 
-  const handleProfessionalSave = (e) => {
+  const handleProfessionalSave = async (e) => {
     e.preventDefault();
-    if (!isDemonstrationMode) return;
+    if (profSaving) return;
+    setProfSubmitError('');
     const check = validateMechanicProfessionalProfile(profDraft);
     if (!check.valid) {
       setProfErrors(check.errors);
       return;
     }
-    const res = updateDemoProfessionalProfile(profDraft);
+    setProfSaving(true);
+    const res = await saveProfessionalDetails(profDraft);
+    setProfSaving(false);
     if (res?.error) {
       setProfErrors(res.errors || {});
+      setProfSubmitError(res.error);
       return;
     }
     setProfErrors({});
     setProfDirty(false);
-    showToast('Demonstration professional details updated locally.');
+    showToast(
+      isDemonstrationMode
+        ? 'Demonstration professional details updated locally.'
+        : 'Self-declared professional details saved.'
+    );
   };
 
   const handleProfessionalCancel = () => {
@@ -449,11 +494,11 @@ export default function MechanicProfileSettingsPage() {
       ) : (
         <div className="mc-demo-banner" role="note">
           <span>
-            <strong>Profile &amp; Settings Pending Backend:</strong> Genuine mechanic profile and
-            availability persistence are scheduled for Phase 08. Authenticated account details and
-            Firebase password change remain active.
+            <strong>Profile &amp; Settings (Live Profile Active):</strong> Personal details,
+            professional details, and profile photo are connected to your Mechanic backend API.
+            Skills, working hours, service areas, and availability remain pending Phase 08.3.
           </span>
-          <span className="mc-badge mc-badge--slate">Backend Pending Phase 08</span>
+          <span className="mc-badge mc-badge--green">Phase 08.2 Connected</span>
         </div>
       )}
 
@@ -481,9 +526,9 @@ export default function MechanicProfileSettingsPage() {
             <div>
               <h2 style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a' }}>{displayName}</h2>
               <div className="mc-list-sub" style={{ marginTop: '3px' }}>
-                {isDemonstrationMode && professionalProfile?.professional_title
-                  ? professionalProfile.professional_title
-                  : 'Mechanic Portal Account (Professional title pending Phase 08)'}
+                {professionalProfile?.professional_title
+                  ? `${professionalProfile.professional_title}${isDemonstrationMode ? ' (Demo)' : ''}`
+                  : 'Mechanic Portal Account'}
               </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
                 <span className="mc-badge mc-badge--blue">Role: {accountRole}</span>
@@ -529,11 +574,13 @@ export default function MechanicProfileSettingsPage() {
         <div className="mc-tab-stack">
           <section className="mc-card mc-card--padded">
             <h3 className="mc-card-title" style={{ marginBottom: '10px' }}>
-              Profile Picture (Demonstration Preview)
+              Profile Picture {isDemonstrationMode ? '(Demonstration Preview)' : ''}
             </h3>
             <p className="mc-list-sub" style={{ marginBottom: '12px' }}>
-              JPEG, PNG, or WebP up to 2 MB. Stored in temporary browser memory only (not uploaded
-              to Firestore or localStorage).
+              JPEG, PNG, or WebP up to 2 MB.{' '}
+              {isDemonstrationMode
+                ? 'Stored in temporary browser memory only (not uploaded to Firestore or localStorage).'
+                : 'Stored securely in private backend storage.'}
             </p>
             {avatarError && (
               <div className="mc-alert mc-alert--error" style={{ marginBottom: '10px' }} role="alert">
@@ -546,26 +593,27 @@ export default function MechanicProfileSettingsPage() {
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 onChange={handleAvatarSelect}
-                disabled={!isDemonstrationMode}
+                disabled={avatarLoading}
                 style={{ display: 'none' }}
               />
               <button
                 type="button"
                 className="mc-btn mc-btn--secondary mc-btn--sm"
-                disabled={!isDemonstrationMode}
+                disabled={avatarLoading}
                 onClick={() => avatarInputRef.current?.click()}
               >
-                {profileAvatarUrl ? 'Replace Photo (Demo)' : 'Select Photo (Demo)'}
+                {avatarLoading
+                  ? 'Uploading...'
+                  : profileAvatarUrl
+                    ? 'Replace Photo'
+                    : 'Select Photo'}
               </button>
               {profileAvatarUrl && (
                 <button
                   type="button"
                   className="mc-btn mc-btn--danger mc-btn--sm"
-                  disabled={!isDemonstrationMode}
-                  onClick={() => {
-                    removeDemoProfileAvatar();
-                    setAvatarError('');
-                  }}
+                  disabled={avatarLoading}
+                  onClick={handleAvatarRemove}
                 >
                   Remove Photo
                 </button>
@@ -577,6 +625,21 @@ export default function MechanicProfileSettingsPage() {
             <h3 className="mc-card-title" style={{ marginBottom: '14px' }}>
               Personal Details
             </h3>
+            {profileLoading && (
+              <div className="mc-alert mc-alert--warn" style={{ marginBottom: '12px' }}>
+                Loading personal profile...
+              </div>
+            )}
+            {profileError && (
+              <div className="mc-alert mc-alert--error" style={{ marginBottom: '12px' }} role="alert">
+                {profileError}
+              </div>
+            )}
+            {personalSubmitError && (
+              <div className="mc-alert mc-alert--error" style={{ marginBottom: '12px' }} role="alert">
+                {personalSubmitError}
+              </div>
+            )}
 
             <div className="mc-filter-grid">
               <div className="mc-field">
@@ -604,7 +667,7 @@ export default function MechanicProfileSettingsPage() {
                   id="mc-pers-name"
                   type="text"
                   className="mc-input"
-                  disabled={!isDemonstrationMode}
+                  disabled={profileLoading || personalSaving}
                   value={personalDraft.full_name}
                   onChange={(e) => {
                     setPersonalDraft((p) => ({ ...p, full_name: e.target.value }));
@@ -624,7 +687,7 @@ export default function MechanicProfileSettingsPage() {
                   id="mc-pers-phone"
                   type="tel"
                   className="mc-input"
-                  disabled={!isDemonstrationMode}
+                  disabled={profileLoading || personalSaving}
                   value={personalDraft.phone}
                   onChange={(e) => {
                     setPersonalDraft((p) => ({ ...p, phone: e.target.value }));
@@ -644,7 +707,7 @@ export default function MechanicProfileSettingsPage() {
                 <select
                   id="mc-pers-district"
                   className="mc-select"
-                  disabled={!isDemonstrationMode}
+                  disabled={profileLoading || personalSaving}
                   value={personalDraft.district}
                   onChange={(e) => {
                     setPersonalDraft((p) => ({ ...p, district: e.target.value }));
@@ -670,7 +733,7 @@ export default function MechanicProfileSettingsPage() {
                   id="mc-pers-city"
                   type="text"
                   className="mc-input"
-                  disabled={!isDemonstrationMode}
+                  disabled={profileLoading || personalSaving}
                   value={personalDraft.city}
                   onChange={(e) => {
                     setPersonalDraft((p) => ({ ...p, city: e.target.value }));
@@ -691,7 +754,7 @@ export default function MechanicProfileSettingsPage() {
                   type="text"
                   maxLength={5}
                   className="mc-input"
-                  disabled={!isDemonstrationMode}
+                  disabled={profileLoading || personalSaving}
                   value={personalDraft.postal_code}
                   onChange={(e) => {
                     setPersonalDraft((p) => ({ ...p, postal_code: e.target.value }));
@@ -714,7 +777,7 @@ export default function MechanicProfileSettingsPage() {
                 type="text"
                 maxLength={250}
                 className="mc-input"
-                disabled={!isDemonstrationMode}
+                disabled={profileLoading || personalSaving}
                 value={personalDraft.address}
                 onChange={(e) => {
                   setPersonalDraft((p) => ({ ...p, address: e.target.value }));
@@ -730,14 +793,18 @@ export default function MechanicProfileSettingsPage() {
               <button
                 type="submit"
                 className="mc-btn mc-btn--primary"
-                disabled={!isDemonstrationMode || !personalDirty}
+                disabled={profileLoading || personalSaving || !personalDirty}
               >
-                Save Changes (Demo)
+                {personalSaving
+                  ? 'Saving...'
+                  : isDemonstrationMode
+                    ? 'Save Changes (Demo)'
+                    : 'Save Changes'}
               </button>
               <button
                 type="button"
                 className="mc-btn mc-btn--secondary"
-                disabled={!isDemonstrationMode || !personalDirty}
+                disabled={profileLoading || personalSaving || !personalDirty}
                 onClick={handlePersonalCancel}
               >
                 Cancel Changes
@@ -752,8 +819,23 @@ export default function MechanicProfileSettingsPage() {
         <div className="mc-tab-stack">
           <form onSubmit={handleProfessionalSave} noValidate className="mc-card mc-card--padded">
             <h3 className="mc-card-title" style={{ marginBottom: '12px' }}>
-              Self-Declared Professional Details (Demo)
+              Self-Declared Professional Details {isDemonstrationMode ? '(Demo)' : ''}
             </h3>
+            {professionalLoading && (
+              <div className="mc-alert mc-alert--warn" style={{ marginBottom: '12px' }}>
+                Loading professional details...
+              </div>
+            )}
+            {professionalError && (
+              <div className="mc-alert mc-alert--error" style={{ marginBottom: '12px' }} role="alert">
+                {professionalError}
+              </div>
+            )}
+            {profSubmitError && (
+              <div className="mc-alert mc-alert--error" style={{ marginBottom: '12px' }} role="alert">
+                {profSubmitError}
+              </div>
+            )}
 
             <div className="mc-filter-grid">
               <div className="mc-field">
@@ -764,7 +846,7 @@ export default function MechanicProfileSettingsPage() {
                   id="mc-prof-title"
                   type="text"
                   className="mc-input"
-                  disabled={!isDemonstrationMode}
+                  disabled={professionalLoading || profSaving}
                   value={profDraft.professional_title}
                   onChange={(e) => {
                     setProfDraft((p) => ({ ...p, professional_title: e.target.value }));
@@ -787,7 +869,7 @@ export default function MechanicProfileSettingsPage() {
                   max="70"
                   step="1"
                   className="mc-input"
-                  disabled={!isDemonstrationMode}
+                  disabled={professionalLoading || profSaving}
                   value={profDraft.experience_years}
                   onChange={(e) => {
                     setProfDraft((p) => ({ ...p, experience_years: e.target.value }));
@@ -809,7 +891,7 @@ export default function MechanicProfileSettingsPage() {
                 type="text"
                 maxLength={500}
                 className="mc-input"
-                disabled={!isDemonstrationMode}
+                disabled={professionalLoading || profSaving}
                 value={profDraft.qualifications}
                 onChange={(e) => {
                   setProfDraft((p) => ({ ...p, qualifications: e.target.value }));
@@ -830,7 +912,7 @@ export default function MechanicProfileSettingsPage() {
                 rows={4}
                 maxLength={1000}
                 className="mc-textarea"
-                disabled={!isDemonstrationMode}
+                disabled={professionalLoading || profSaving}
                 value={profDraft.bio}
                 onChange={(e) => {
                   setProfDraft((p) => ({ ...p, bio: e.target.value }));
@@ -844,14 +926,18 @@ export default function MechanicProfileSettingsPage() {
               <button
                 type="submit"
                 className="mc-btn mc-btn--primary"
-                disabled={!isDemonstrationMode || !profDirty}
+                disabled={professionalLoading || profSaving || !profDirty}
               >
-                Save Changes (Demo)
+                {profSaving
+                  ? 'Saving...'
+                  : isDemonstrationMode
+                    ? 'Save Changes (Demo)'
+                    : 'Save Changes'}
               </button>
               <button
                 type="button"
                 className="mc-btn mc-btn--secondary"
-                disabled={!isDemonstrationMode || !profDirty}
+                disabled={professionalLoading || profSaving || !profDirty}
                 onClick={handleProfessionalCancel}
               >
                 Cancel Changes

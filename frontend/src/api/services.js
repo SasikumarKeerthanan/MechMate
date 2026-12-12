@@ -205,4 +205,19 @@ export const vehicleOwnerApi = {
   getDashboardRecentActivities: (params = {}, config = {}) => api.get('/vehicle-owner/dashboard/recent-activities', { params, ...config }),
 };
 
+// ── Mechanic (Phase 08.2: Profile, Professional Details & Avatar) ────────────
+export const mechanicApi = {
+  getProfile: (config = {}) => api.get('/mechanic/profile', config),
+  updateProfile: (data, config = {}) => api.patch('/mechanic/profile', data, config),
+  getProfessionalDetails: (config = {}) => api.get('/mechanic/profile/professional', config),
+  updateProfessionalDetails: (data, config = {}) => api.patch('/mechanic/profile/professional', data, config),
+  uploadAvatar: (formData, config = {}) =>
+    api.post('/mechanic/profile/avatar', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      ...config,
+    }),
+  getAvatar: (config = {}) => api.get('/mechanic/profile/avatar', { responseType: 'blob', ...config }),
+  deleteAvatar: (config = {}) => api.delete('/mechanic/profile/avatar', config),
+};
+
 

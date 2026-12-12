@@ -44,6 +44,11 @@ import {
   executeSupportTicketMutation,
   filterMechanicFaqs,
   DAYS_OF_WEEK,
+  buildPersonalProfilePatchPayload,
+  buildProfessionalProfilePatchPayload,
+  normalizeMechanicProfileResponse,
+  normalizeMechanicProfessionalResponse,
+  normalizeMechanicApiError,
 } from '../mechanicValidation.js';
 
 test('Phase 07.1: Mechanic demonstration mode requires both DEV and VITE_ENABLE_MECHANIC_DEMO=true', () => {
@@ -852,4 +857,70 @@ test('Phase 07.6: Cross-role route isolation, ambiguous identifier rejection, an
     ),
     true
   );
+});
+
+test('Phase 08.2: Profile API payload allowlisting, response normalization, and error normalization', () => {
+  const patch = buildPersonalProfilePatchPayload({
+    full_name: '  Roshan Silva  ',
+    phone: '+94 771234567',
+    address: '  42 High Level Rd ',
+    district: 'Colombo',
+    city: '',
+    postal_code: '00500',
+    approval_status: 'pending',
+    role: 'Administrator',
+  });
+  assert.deepEqual(patch, {
+    full_name: 'Roshan Silva',
+    phone: '+94771234567',
+    address: '42 High Level Rd',
+    district: 'Colombo',
+    city: null,
+    postal_code: '00500',
+  });
+  assert.equal('approval_status' in patch, false);
+  assert.equal('role' in patch, false);
+
+  const profPatch = buildProfessionalProfilePatchPayload({
+    professional_title: '  Auto Mechanic ',
+    experience_years: '8',
+    bio: '',
+    qualifications: '  NVQ Level 4 ',
+    verification_documents: ['hack'],
+  });
+  assert.deepEqual(profPatch, {
+    professional_title: 'Auto Mechanic',
+    experience_years: 8,
+    bio: null,
+    qualifications: 'NVQ Level 4',
+  });
+
+  const norm = normalizeMechanicProfileResponse({
+    provider_id: 'prov-1',
+    full_name: 'Roshan',
+    phone: null,
+    has_avatar: true,
+  });
+  assert.equal(norm.phone, '');
+  assert.equal(norm.has_avatar, true);
+  assert.equal(normalizeMechanicProfileResponse(null), null);
+
+  const normProf = normalizeMechanicProfessionalResponse({
+    professional_title: null,
+    experience_years: 0,
+  });
+  assert.equal(normProf.professional_title, '');
+  assert.equal(normProf.experience_years, 0);
+
+  const parsedErr = normalizeMechanicApiError({
+    response: {
+      status: 422,
+      data: {
+        message: 'Validation failed.',
+        errors: { phone: ['Invalid Sri Lankan phone number.'] },
+      },
+    },
+  });
+  assert.equal(parsedErr.status, 422);
+  assert.equal(parsedErr.fieldErrors.phone, 'Invalid Sri Lankan phone number.');
 });

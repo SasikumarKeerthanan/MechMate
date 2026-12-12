@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
+import { mechanicApi } from '../api/services';
 import {
   DEMO_ACTIVE_JOBS,
   DEMO_ASSISTANCE_REQUESTS,
@@ -13,6 +14,8 @@ import {
 } from '../services/mechanicDemoData';
 import {
   applyMechanicReviewReply,
+  buildPersonalProfilePatchPayload,
+  buildProfessionalProfilePatchPayload,
   computeMechanicRatingSummary,
   executeMechanicJobMutation,
   executeSupportTicketMutation,
@@ -21,6 +24,9 @@ import {
   isMechanicDemoModeEnabled,
   isSameAsiaColomboDay,
   MECHANIC_ACTIVE_STATUSES,
+  normalizeMechanicApiError,
+  normalizeMechanicProfessionalResponse,
+  normalizeMechanicProfileResponse,
   normalizeMechanicStatus,
   syncAvailabilityAfterJobChange,
   validateMechanicPersonalProfile,
@@ -59,8 +65,10 @@ function buildInitialJobState() {
 }
 
 export function MechanicProvider({ children }) {
-  const { user } = useAuth();
+  const { user, refreshSessionUser } = useAuth();
   const sessionKey = user?.id || user?.firebase_uid || 'guest';
+  const activeSessionRef = useRef(sessionKey);
+  activeSessionRef.current = sessionKey;
 
   const [jobState, setJobState] = useState(buildInitialJobState);
   const jobStateRef = useRef(jobState);
@@ -98,10 +106,102 @@ export function MechanicProvider({ children }) {
   );
   const [profileAvatarUrl, setProfileAvatarUrl] = useState(null);
   const profileAvatarRef = useRef(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [professionalLoading, setProfessionalLoading] = useState(false);
+  const [professionalError, setProfessionalError] = useState('');
+  const [avatarLoading, setAvatarLoading] = useState(false);
   const [supportTickets, setSupportTickets] = useState(() =>
     DEMO_MODE_ENABLED
       ? DEMO_MECHANIC_SUPPORT_TICKETS.map((t) => ({ ...t, owner_session_key: sessionKey }))
       : []
+  );
+
+  const loadLiveProfileBundle = useCallback(
+    async (signal) => {
+      if (DEMO_MODE_ENABLED || sessionKey === 'guest') return;
+      const capturedSession = activeSessionRef.current;
+      setProfileLoading(true);
+      setProfessionalLoading(true);
+      setProfileError('');
+      setProfessionalError('');
+
+      try {
+        const [profRes, proRes] = await Promise.allSettled([
+          mechanicApi.getProfile({ signal }),
+          mechanicApi.getProfessionalDetails({ signal }),
+        ]);
+
+        if (activeSessionRef.current !== capturedSession || signal?.aborted) return;
+
+        let hasAvatar = false;
+        if (profRes.status === 'fulfilled') {
+          const normalized = normalizeMechanicProfileResponse(
+            profRes.value?.data?.profile,
+            user
+          );
+          setPersonalProfile(normalized);
+          hasAvatar = Boolean(normalized?.has_avatar);
+        } else if (profRes.reason?.name !== 'CanceledError' && profRes.reason?.code !== 'ERR_CANCELED') {
+          setPersonalProfile(null);
+          setProfileError(
+            normalizeMechanicApiError(profRes.reason, 'Unable to load personal profile.').message
+          );
+        }
+
+        if (proRes.status === 'fulfilled') {
+          setProfessionalProfile(
+            normalizeMechanicProfessionalResponse(proRes.value?.data?.professional)
+          );
+        } else if (proRes.reason?.name !== 'CanceledError' && proRes.reason?.code !== 'ERR_CANCELED') {
+          setProfessionalProfile(null);
+          setProfessionalError(
+            normalizeMechanicApiError(proRes.reason, 'Unable to load professional details.').message
+          );
+        }
+
+        if (hasAvatar) {
+          setAvatarLoading(true);
+          try {
+            const blobRes = await mechanicApi.getAvatar({ signal });
+            if (activeSessionRef.current !== capturedSession || signal?.aborted) return;
+            const blob = blobRes?.data;
+            if (blob instanceof Blob && blob.size > 0) {
+              const nextUrl = URL.createObjectURL(blob);
+              if (profileAvatarRef.current) {
+                URL.revokeObjectURL(profileAvatarRef.current);
+              }
+              profileAvatarRef.current = nextUrl;
+              setProfileAvatarUrl(nextUrl);
+            }
+          } catch (avatarErr) {
+            if (avatarErr?.name !== 'CanceledError' && avatarErr?.code !== 'ERR_CANCELED') {
+              if (profileAvatarRef.current) {
+                URL.revokeObjectURL(profileAvatarRef.current);
+                profileAvatarRef.current = null;
+              }
+              setProfileAvatarUrl(null);
+            }
+          } finally {
+            if (activeSessionRef.current === capturedSession) {
+              setAvatarLoading(false);
+            }
+          }
+        } else {
+          if (profileAvatarRef.current) {
+            URL.revokeObjectURL(profileAvatarRef.current);
+            profileAvatarRef.current = null;
+          }
+          setProfileAvatarUrl(null);
+        }
+      } finally {
+        if (activeSessionRef.current === capturedSession && !signal?.aborted) {
+          setProfileLoading(false);
+          setProfessionalLoading(false);
+        }
+      }
+    },
+    [sessionKey, user]
   );
 
   // Clear and re-isolate account-scoped state on account switch or logout
@@ -128,11 +228,23 @@ export function MechanicProvider({ children }) {
     setWorkingHours(DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.working_hours : []);
     setServiceArea(DEMO_MODE_ENABLED ? DEMO_MECHANIC_PROFILE_STATE.service_area : null);
     setProfileAvatarUrl(null);
+    setProfileError('');
+    setProfessionalError('');
+    setProfileLoading(false);
+    setProfessionalLoading(false);
+    setAvatarLoading(false);
     setSupportTickets(
       DEMO_MODE_ENABLED
         ? DEMO_MECHANIC_SUPPORT_TICKETS.map((t) => ({ ...t, owner_session_key: sessionKey }))
         : []
     );
+
+    if (!DEMO_MODE_ENABLED && sessionKey !== 'guest') {
+      const controller = new AbortController();
+      loadLiveProfileBundle(controller.signal);
+      return () => controller.abort();
+    }
+    return undefined;
   }, [sessionKey]);
 
   useEffect(() => {
@@ -343,6 +455,153 @@ export function MechanicProvider({ children }) {
     return { success: true, profile: check.cleaned };
   }, []);
 
+  const savePersonalProfile = useCallback(
+    async (values) => {
+      if (DEMO_MODE_ENABLED) {
+        return updateDemoPersonalProfile(values);
+      }
+      const check = validateMechanicPersonalProfile(values);
+      if (!check.valid) {
+        return { error: 'Please fix the highlighted profile errors.', errors: check.errors };
+      }
+      const capturedSession = activeSessionRef.current;
+      try {
+        const payload = buildPersonalProfilePatchPayload(check.cleaned);
+        const { data } = await mechanicApi.updateProfile(payload);
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        const normalized = normalizeMechanicProfileResponse(data?.profile, user);
+        setPersonalProfile(normalized);
+        setProfileError('');
+        if (typeof refreshSessionUser === 'function') {
+          refreshSessionUser().catch(() => {});
+        }
+        return { success: true, profile: normalized };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        const parsed = normalizeMechanicApiError(err, 'Unable to update personal profile.');
+        return { error: parsed.message, errors: parsed.fieldErrors };
+      }
+    },
+    [updateDemoPersonalProfile, user, refreshSessionUser]
+  );
+
+  const saveProfessionalDetails = useCallback(
+    async (values) => {
+      if (DEMO_MODE_ENABLED) {
+        const check = validateMechanicProfessionalProfile(values);
+        if (!check.valid) {
+          return { error: 'Please fix the highlighted professional details.', errors: check.errors };
+        }
+        setProfessionalProfile(check.cleaned);
+        return { success: true, professional: check.cleaned };
+      }
+      const check = validateMechanicProfessionalProfile(values);
+      if (!check.valid) {
+        return { error: 'Please fix the highlighted professional details.', errors: check.errors };
+      }
+      const capturedSession = activeSessionRef.current;
+      try {
+        const payload = buildProfessionalProfilePatchPayload(check.cleaned);
+        const { data } = await mechanicApi.updateProfessionalDetails(payload);
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        const normalized = normalizeMechanicProfessionalResponse(data?.professional);
+        setProfessionalProfile(normalized);
+        setProfessionalError('');
+        return { success: true, professional: normalized };
+      } catch (err) {
+        if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+        const parsed = normalizeMechanicApiError(err, 'Unable to update professional details.');
+        return { error: parsed.message, errors: parsed.fieldErrors };
+      }
+    },
+    []
+  );
+
+  const uploadProfileAvatar = useCallback(async (file) => {
+    const check = validateMechanicProfileImageFile(file);
+    if (!check.valid) return { error: check.error };
+
+    if (DEMO_MODE_ENABLED) {
+      const nextUrl = URL.createObjectURL(file);
+      if (profileAvatarRef.current) {
+        URL.revokeObjectURL(profileAvatarRef.current);
+      }
+      profileAvatarRef.current = nextUrl;
+      setProfileAvatarUrl(nextUrl);
+      return { success: true, url: nextUrl };
+    }
+
+    const capturedSession = activeSessionRef.current;
+    setAvatarLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append('avatar', file);
+      const { data } = await mechanicApi.uploadAvatar(formData);
+      if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+      if (data?.profile) {
+        setPersonalProfile((prev) => ({
+          ...(prev || {}),
+          ...normalizeMechanicProfileResponse(data.profile),
+        }));
+      }
+      const blobRes = await mechanicApi.getAvatar();
+      if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+      const nextUrl = URL.createObjectURL(blobRes.data);
+      if (profileAvatarRef.current) {
+        URL.revokeObjectURL(profileAvatarRef.current);
+      }
+      profileAvatarRef.current = nextUrl;
+      setProfileAvatarUrl(nextUrl);
+      return { success: true, url: nextUrl };
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+      const parsed = normalizeMechanicApiError(err, 'Unable to upload profile image.');
+      return { error: parsed.message };
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setAvatarLoading(false);
+      }
+    }
+  }, []);
+
+  const deleteProfileAvatar = useCallback(async () => {
+    if (DEMO_MODE_ENABLED) {
+      if (profileAvatarRef.current) {
+        URL.revokeObjectURL(profileAvatarRef.current);
+        profileAvatarRef.current = null;
+      }
+      setProfileAvatarUrl(null);
+      return { success: true };
+    }
+
+    const capturedSession = activeSessionRef.current;
+    setAvatarLoading(true);
+    try {
+      const { data } = await mechanicApi.deleteAvatar();
+      if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+      if (profileAvatarRef.current) {
+        URL.revokeObjectURL(profileAvatarRef.current);
+        profileAvatarRef.current = null;
+      }
+      setProfileAvatarUrl(null);
+      if (data?.profile) {
+        setPersonalProfile((prev) => ({
+          ...(prev || {}),
+          ...normalizeMechanicProfileResponse(data.profile),
+        }));
+      }
+      return { success: true };
+    } catch (err) {
+      if (activeSessionRef.current !== capturedSession) return { error: 'Session changed.' };
+      const parsed = normalizeMechanicApiError(err, 'Unable to remove profile image.');
+      return { error: parsed.message };
+    } finally {
+      if (activeSessionRef.current === capturedSession) {
+        setAvatarLoading(false);
+      }
+    }
+  }, []);
+
   const setDemoProfileAvatar = useCallback((file) => {
     if (!DEMO_MODE_ENABLED) {
       return { error: 'Live profile image uploads are scheduled for Phase 08.' };
@@ -547,6 +806,11 @@ export function MechanicProvider({ children }) {
         workingHours,
         serviceArea,
         profileAvatarUrl,
+        profileLoading,
+        profileError,
+        professionalLoading,
+        professionalError,
+        avatarLoading,
         supportTickets,
         stats,
         markNotificationRead,
@@ -564,6 +828,10 @@ export function MechanicProvider({ children }) {
         cancelActiveJob,
         replyToDemoReview,
         updateDemoPersonalProfile,
+        savePersonalProfile,
+        saveProfessionalDetails,
+        uploadProfileAvatar,
+        deleteProfileAvatar,
         setDemoProfileAvatar,
         removeDemoProfileAvatar,
         updateDemoProfessionalProfile,

@@ -105,6 +105,8 @@ export default function MechanicLayout() {
     isDemonstrationMode,
     availability,
     notifications,
+    personalProfile,
+    profileAvatarUrl,
     markNotificationRead,
     markAllNotificationsRead,
   } = useMechanic();
@@ -153,7 +155,7 @@ export default function MechanicLayout() {
   }, []);
 
   const unreadCount = isDemonstrationMode ? notifications.filter((n) => !n.read).length : 0;
-  const displayName = user?.name || 'Mechanic';
+  const displayName = personalProfile?.full_name || user?.name || 'Mechanic';
   const availabilityLabel = !isDemonstrationMode
     ? 'Availability: Pending Backend'
     : availability === 'available'
@@ -333,7 +335,16 @@ export default function MechanicLayout() {
                 aria-expanded={showProfileMenu}
                 aria-label="Account menu"
               >
-                <span className="mc-avatar">{getInitials(displayName)}</span>
+                {profileAvatarUrl ? (
+                  <img
+                    src={profileAvatarUrl}
+                    alt=""
+                    className="mc-avatar"
+                    style={{ objectFit: 'cover' }}
+                  />
+                ) : (
+                  <span className="mc-avatar">{getInitials(displayName)}</span>
+                )}
                 <span className="mc-user-meta">
                   <span className="mc-user-name">{displayName}</span>
                   <span className="mc-user-role">Mechanic</span>

@@ -236,3 +236,14 @@ Route::prefix('vehicle-owner')->middleware(['firebase.auth', 'role:Vehicle Owner
     Route::get('/dashboard',                          [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerDashboardController::class, 'summary']);
     Route::get('/dashboard/recent-activities',        [\App\Http\Controllers\Api\VehicleOwner\VehicleOwnerDashboardController::class, 'recentActivities']);
 });
+
+// ── Mechanic routes (Phase 08.2: Profile, Professional Details & Avatar) ──────
+Route::prefix('mechanic')->middleware(['firebase.auth', 'role:Mechanic'])->group(function () {
+    Route::get('/profile',               [\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'show']);
+    Route::patch('/profile',             [\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'update']);
+    Route::get('/profile/professional',  [\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'showProfessional']);
+    Route::patch('/profile/professional',[\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'updateProfessional']);
+    Route::post('/profile/avatar',       [\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'uploadAvatar']);
+    Route::get('/profile/avatar',        [\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'showAvatar']);
+    Route::delete('/profile/avatar',     [\App\Http\Controllers\Api\Mechanic\MechanicProfileController::class, 'destroyAvatar']);
+});

@@ -74,6 +74,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(\App\Services\Contracts\VehicleOwnerReviewServiceInterface::class, \App\Services\Firebase\FirebaseVehicleOwnerReviewService::class);
         $this->app->bind(\App\Services\Contracts\VehicleOwnerCommunicationServiceInterface::class, \App\Services\Firebase\FirebaseVehicleOwnerCommunicationService::class);
         $this->app->bind(\App\Services\Contracts\VehicleOwnerDashboardServiceInterface::class, \App\Services\Firebase\FirebaseVehicleOwnerDashboardService::class);
+        $this->app->bind(\App\Services\Contracts\MechanicProfileServiceInterface::class, \App\Services\Firebase\FirebaseMechanicProfileService::class);
     }
 
     /**

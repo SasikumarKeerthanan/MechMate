@@ -715,3 +715,87 @@ export function filterMechanicFaqs(faqs = MECHANIC_FAQ_ITEMS, { q = '', category
     return hay.includes(term);
   });
 }
+
+export function buildPersonalProfilePatchPayload(values = {}) {
+  const fullName = String(values.full_name ?? '').trim();
+  const cleanPhone = String(values.phone ?? '').trim().replace(/\s+/g, '');
+  const address = String(values.address ?? '').trim();
+  const district = String(values.district ?? '').trim();
+  const city = String(values.city ?? '').trim();
+  const postalCode = String(values.postal_code ?? '').trim();
+
+  return {
+    full_name: fullName,
+    phone: cleanPhone,
+    address: address || null,
+    district: district || null,
+    city: city || null,
+    postal_code: postalCode || null,
+  };
+}
+
+export function buildProfessionalProfilePatchPayload(values = {}) {
+  const title = String(values.professional_title ?? '').trim();
+  const expRaw = String(values.experience_years ?? '').trim();
+  const expNum = Number(expRaw);
+  const bio = String(values.bio ?? '').trim();
+  const qualifications = String(values.qualifications ?? '').trim();
+
+  return {
+    professional_title: title,
+    experience_years: Number.isInteger(expNum) ? expNum : expRaw,
+    bio: bio || null,
+    qualifications: qualifications || null,
+  };
+}
+
+export function normalizeMechanicProfileResponse(apiProfile, fallbackUser = null) {
+  if (!apiProfile || typeof apiProfile !== 'object') return null;
+  return {
+    provider_id: apiProfile.provider_id || null,
+    full_name: apiProfile.full_name || fallbackUser?.name || '',
+    email: apiProfile.email || fallbackUser?.email || '',
+    phone: apiProfile.phone || '',
+    address: apiProfile.address || '',
+    district: apiProfile.district || '',
+    city: apiProfile.city || '',
+    postal_code: apiProfile.postal_code || '',
+    has_avatar: Boolean(apiProfile.has_avatar),
+    avatar_updated_at: apiProfile.avatar_updated_at || null,
+    updated_at: apiProfile.updated_at || null,
+  };
+}
+
+export function normalizeMechanicProfessionalResponse(apiProf) {
+  if (!apiProf || typeof apiProf !== 'object') return null;
+  return {
+    professional_title: apiProf.professional_title || '',
+    experience_years:
+      apiProf.experience_years !== null && apiProf.experience_years !== undefined
+        ? apiProf.experience_years
+        : '',
+    bio: apiProf.bio || '',
+    qualifications: apiProf.qualifications || '',
+    is_self_declared: true,
+    professional_updated_at: apiProf.professional_updated_at || null,
+  };
+}
+
+export function normalizeMechanicApiError(err, fallbackMessage = 'Request failed.') {
+  const data = err?.response?.data;
+  const fieldErrors = {};
+  if (data?.errors && typeof data.errors === 'object') {
+    for (const [key, val] of Object.entries(data.errors)) {
+      if (Array.isArray(val) && val.length > 0) {
+        fieldErrors[key] = String(val[0]);
+      } else if (typeof val === 'string') {
+        fieldErrors[key] = val;
+      }
+    }
+  }
+  return {
+    message: data?.message || err?.message || fallbackMessage,
+    fieldErrors,
+    status: err?.response?.status || null,
+  };
+}
